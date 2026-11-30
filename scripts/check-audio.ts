@@ -23,7 +23,7 @@ const OUT = BROWSER === 'firefox' ? 'docs/screenshots/audio-firefox' : 'docs/scr
 fs.mkdirSync(OUT, { recursive: true });
 
 const ONLY = process.env.ONLY?.split(',').map((t) => t.trim());
-const THEMES = ['medieval', 'cyberpunk', 'pos-apocaliptico', 'contemporaneo'] as const;
+const THEMES = ['medieval', 'cyberpunk', 'pos-apocaliptico', 'contemporaneo', 'aventura'] as const;
 const MODES = ['light', 'dark'] as const;
 const VIEWPORTS = [
   { name: 'desktop', width: 1280, height: 1000, mobile: false },

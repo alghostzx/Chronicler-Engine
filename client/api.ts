@@ -3,10 +3,11 @@ import { SseParser } from './sse';
 // ---------------------------------------------------------------------------------------------
 // Tipos espelhados do backend (src/db/types.ts e rotas).
 // ---------------------------------------------------------------------------------------------
-export type ThemeId = 'medieval' | 'cyberpunk' | 'pos-apocaliptico' | 'contemporaneo';
+export type ThemeId = 'medieval' | 'cyberpunk' | 'pos-apocaliptico' | 'contemporaneo' | 'aventura';
 
 export const THEMES: { id: ThemeId; label: string }[] = [
   { id: 'medieval', label: 'Medieval (Pergaminho)' },
+  { id: 'aventura', label: 'Aventura (Mapa do Tesouro)' },
   { id: 'cyberpunk', label: 'Cyberpunk (Neon)' },
   { id: 'pos-apocaliptico', label: 'Pós-apocalíptico (Ferrugem)' },
   { id: 'contemporaneo', label: 'Contemporâneo (Minimalista)' },

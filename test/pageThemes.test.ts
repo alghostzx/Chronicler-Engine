@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
  */
 const CSS = readFileSync(join(process.cwd(), 'client', 'styles.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 
-const THEMES = ['medieval', 'cyberpunk', 'pos-apocaliptico', 'contemporaneo'] as const;
+const THEMES = ['medieval', 'cyberpunk', 'pos-apocaliptico', 'contemporaneo', 'aventura'] as const;
 const MODES = ['light', 'dark'] as const;
 const REQUIRED = ['--bg-main', '--bg-panel', '--text-main', '--text-muted', '--text-strong', '--accent', '--border', '--page-bg', '--page-border', '--page-shadow'];
 
@@ -47,9 +47,9 @@ export function contrast(a: string, b: string): number {
 
 const COMBOS = THEMES.flatMap((t) => MODES.map((m) => [t, m] as const));
 
-describe('cartão de página nos 8 temas', () => {
-  it('há 8 combinações (4 temas × claro/escuro)', () => {
-    expect(COMBOS).toHaveLength(8);
+describe('cartão de página nos 10 temas', () => {
+  it('há 10 combinações (5 temas × claro/escuro)', () => {
+    expect(COMBOS).toHaveLength(10);
   });
 
   describe.each(COMBOS)('%s / %s', (theme, mode) => {

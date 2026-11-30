@@ -5,7 +5,7 @@ import { DEFAULT_SYSTEM_RULES } from '../prompts/narrator.js';
 import { idParams, requireSession as getSession } from './common.js';
 import { publicDialogue } from './dialogue.js';
 
-export const THEMES = ['medieval', 'cyberpunk', 'pos-apocaliptico', 'contemporaneo'] as const;
+export const THEMES = ['medieval', 'cyberpunk', 'pos-apocaliptico', 'contemporaneo', 'aventura'] as const;
 
 const sessionFields = {
   title: { type: 'string', minLength: 1, maxLength: 200 },
