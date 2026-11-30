@@ -21,7 +21,7 @@ Todas as tabelas filhas usam `ON DELETE CASCADE`: excluir uma sessão apaga pág
 | Tabela | Papel |
 | --- | --- |
 | `app_settings` | Configurações globais em chave/valor: chave da API, modelo padrão, padrões de voz (`tts_*`) |
-| `sessions` | Uma crônica: `title`, `system_rules`, `world_context`, `active_theme` (`medieval`, `cyberpunk`, `pos-apocaliptico`, `contemporaneo`), `token_limit` (1.000.000), `model` (`NULL` = padrão global), `tts_auto` (`NULL` = herda o padrão global; vale para páginas de prosa e de diálogo) |
+| `sessions` | Uma crônica: `title`, `system_rules`, `world_context`, `active_theme` (`medieval`, `aventura`, `cyberpunk`, `pos-apocaliptico`, `contemporaneo`), `token_limit` (1.000.000), `model` (`NULL` = padrão global), `tts_auto` (`NULL` = herda o padrão global; vale para páginas de prosa e de diálogo) |
 | `narrative_pages` | As páginas do Tome (abaixo) |
 | `chronicle_archives` | Um volume por compactação: `volume_number`, `summary_text` (a sinopse revisada) e a faixa `covered_page_start_index`…`covered_page_end_index`. `UNIQUE (session_id, volume_number)` |
 | `dialogue_sessions` | Diálogos com NPC(s): `npc_name` (resumo formatado dos nomes dos participantes), `player_name`, `dynamic_system_prompt`, `status` (`active`/`concluded`), `page_id` (a página em que virou), `redo_page_id` (página que um *Refazer* vai substituir), `pending_participant_id` e `pending_pass_turn` (ponto de retomada caso o turno de um NPC falhe no meio da rodada) |

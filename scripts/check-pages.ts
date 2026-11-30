@@ -18,7 +18,7 @@ import { findChrome } from './chrome.js';
 const OUT = 'docs/screenshots/paginas';
 fs.mkdirSync(OUT, { recursive: true });
 
-const THEMES = ['medieval', 'cyberpunk', 'pos-apocaliptico', 'contemporaneo'] as const;
+const THEMES = ['medieval', 'cyberpunk', 'pos-apocaliptico', 'contemporaneo', 'aventura'] as const;
 const MODES = ['light', 'dark'] as const;
 const VIEWPORTS = [
   { name: 'desktop', width: 1280, height: 1000, mobile: false },

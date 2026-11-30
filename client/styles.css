@@ -153,6 +153,42 @@
   --page-shadow: 0 1px 2px rgb(0 0 0 / 0.5), 0 8px 20px rgb(0 0 0 / 0.35);
 }
 
+/* --- Aventura (Mapa do Tesouro; paleta Srcery: marrom/areia, turquesa e verde) --------- */
+.theme-aventura.mode-light {
+  --bg-main: #efe3c8; /* pergaminho areia */
+  --bg-panel: #e2d1ae; /* marrom-areia quente */
+  --text-main: #2a2118; /* tinta marrom-café */
+  --text-muted: #5e4e3c; /* sépia legível */
+  --text-strong: #235329; /* verde-floresta profundo */
+  --font-reading: 'Alegreya', Georgia, serif;
+  --font-display: 'IM Fell English', 'Alegreya', serif;
+  --accent: #0a6f75; /* turquesa náutico (Srcery cyan adaptado ao claro) */
+  --border: #bda77c; /* traço de mapa */
+  --hp-ok: #428541; /* verde Srcery */
+  --hp-warn: #c78300; /* ouro Srcery */
+  --hp-low: #c92a23; /* vermelho "X do tesouro" */
+  --page-bg: #faf3e0; /* folha do mapa */
+  --page-border: #ad9668;
+  --page-shadow: 0 1px 2px rgb(42 33 24 / 0.08), 0 6px 16px rgb(42 33 24 / 0.1);
+}
+.theme-aventura.mode-dark {
+  --bg-main: #1c1b19; /* Srcery black */
+  --bg-panel: #26231e; /* madeira escura */
+  --text-main: #fce8c3; /* Srcery bright white */
+  --text-muted: #baa67f; /* Srcery white (areia) */
+  --text-strong: #98bc37; /* Srcery bright green */
+  --font-reading: 'Alegreya', Georgia, serif;
+  --font-display: 'IM Fell English', 'Alegreya', serif;
+  --accent: #0aaeb3; /* Srcery cyan (turquesa náutico) */
+  --border: #524739; /* marrom-avelã */
+  --hp-ok: #98bc37; /* Srcery bright green */
+  --hp-warn: #fbb829; /* Srcery yellow */
+  --hp-low: #f75341; /* Srcery bright red */
+  --page-bg: #24201b; /* folha à luz de lampião */
+  --page-border: #635644;
+  --page-shadow: 0 1px 2px rgb(0 0 0 / 0.5), 0 8px 20px rgb(0 0 0 / 0.35);
+}
+
 /* --- Srcery (tela inicial e Opções; escuro fixo, https://srcery.sh) ------------------------- */
 .theme-srcery.mode-dark {
   --bg-main: #121110; /* black */

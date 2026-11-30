@@ -26,7 +26,7 @@ const OUT = BROWSER === 'firefox' ? 'docs/screenshots/mobile-firefox' : 'docs/sc
 fs.mkdirSync(OUT, { recursive: true });
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'chronicler-mobile-'));
 
-const THEMES = ['medieval', 'cyberpunk', 'pos-apocaliptico', 'contemporaneo'] as const;
+const THEMES = ['medieval', 'cyberpunk', 'pos-apocaliptico', 'contemporaneo', 'aventura'] as const;
 const MODES = ['light', 'dark'] as const;
 const WIDTH = 390;
 const HEIGHTS = [
