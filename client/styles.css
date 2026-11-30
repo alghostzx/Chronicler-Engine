@@ -153,16 +153,16 @@
   --page-shadow: 0 1px 2px rgb(0 0 0 / 0.5), 0 8px 20px rgb(0 0 0 / 0.35);
 }
 
-/* --- Aventura (Mapa do Tesouro; paleta Srcery: marrom/areia, turquesa e verde) --------- */
+/* --- Aventura (Mapa do Tesouro; paleta Srcery: marrom/areia, verde e amarelo-ouro) ------ */
 .theme-aventura.mode-light {
   --bg-main: #efe3c8; /* pergaminho areia */
   --bg-panel: #e2d1ae; /* marrom-areia quente */
   --text-main: #2a2118; /* tinta marrom-café */
   --text-muted: #5e4e3c; /* sépia legível */
-  --text-strong: #235329; /* verde-floresta profundo */
+  --text-strong: #7a5300; /* amarelo-ouro envelhecido (Srcery yellow adaptado ao claro) */
   --font-reading: 'Alegreya', Georgia, serif;
   --font-display: 'IM Fell English', 'Alegreya', serif;
-  --accent: #0a6f75; /* turquesa náutico (Srcery cyan adaptado ao claro) */
+  --accent: #387a38; /* verde-selva (Srcery green adaptado ao claro) */
   --border: #bda77c; /* traço de mapa */
   --hp-ok: #428541; /* verde Srcery */
   --hp-warn: #c78300; /* ouro Srcery */
@@ -176,10 +176,10 @@
   --bg-panel: #26231e; /* madeira escura */
   --text-main: #fce8c3; /* Srcery bright white */
   --text-muted: #baa67f; /* Srcery white (areia) */
-  --text-strong: #98bc37; /* Srcery bright green */
+  --text-strong: #fbb829; /* Srcery yellow (ouro) */
   --font-reading: 'Alegreya', Georgia, serif;
   --font-display: 'IM Fell English', 'Alegreya', serif;
-  --accent: #0aaeb3; /* Srcery cyan (turquesa náutico) */
+  --accent: #98bc37; /* Srcery bright green */
   --border: #524739; /* marrom-avelã */
   --hp-ok: #98bc37; /* Srcery bright green */
   --hp-warn: #fbb829; /* Srcery yellow */

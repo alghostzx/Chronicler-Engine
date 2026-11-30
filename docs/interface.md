@@ -72,7 +72,7 @@ Página própria (`#/s/<id>/v/<n>`, [`client/views/volume.ts`](../client/views/v
 
 ## Temas e modo claro/escuro
 
-Cinco temas, cada um com variação **clara e escura** (10 combinações): Medieval (Pergaminho), Aventura (Mapa do Tesouro — paleta Srcery em marrom/areia, turquesa e verde, fontes `IM Fell English` + `Alegreya`), Cyberpunk (Neon/Terminal), Pós-apocalíptico (Ferrugem) e Contemporâneo (Minimalista).
+Cinco temas, cada um com variação **clara e escura** (10 combinações): Medieval (Pergaminho), Aventura (Mapa do Tesouro — paleta Srcery em marrom/areia, verde e amarelo-ouro, fontes `IM Fell English` + `Alegreya`), Cyberpunk (Neon/Terminal), Pós-apocalíptico (Ferrugem) e Contemporâneo (Minimalista).
 
 - Implementados por **variáveis CSS** em classes do `<html>`: sempre uma de tema (`theme-<tema>`) **e** uma de modo (`mode-light`/`mode-dark`), definidas em [`client/styles.css`](../client/styles.css). As cores semânticas do Tailwind (`main`, `panel`, `ink`, `accent`, `hp-*`…) apontam para essas variáveis.
 - O tema é gravado na sessão (`active_theme`) e em `localStorage` (usado na tela inicial). O **modo** é global do navegador (`localStorage: chronicler.mode`): *Automático (sistema)* (padrão; acompanha `prefers-color-scheme`, inclusive em tempo real), *Claro* ou *Escuro*. No modo automático, um sistema claro mostra o Cyberpunk em sua variação clara; para o neon original, escolha *Escuro*.
