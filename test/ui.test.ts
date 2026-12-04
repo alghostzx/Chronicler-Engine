@@ -893,6 +893,14 @@ describe('UI — sessão', () => {
       'Guarda pega a lata, abre e dá um gole',
       'Guarda derrama o resto no chão',
     ]);
+    // Chips e linhas de ação recebem cores sequenciais distintas (Mercador = 2, Guarda = 3)
+    expect(byLabel('Cérebro de Mercador')!.getAttribute('data-speaker-color')).toBe('2');
+    expect(byLabel('Cérebro de Guarda')!.getAttribute('data-speaker-color')).toBe('3');
+    expect(byLabel('Cérebro de Mercador')!.querySelector('.dialogue-speaker-dot')).toBeTruthy();
+    const actionColors = Array.from(document.querySelectorAll<HTMLElement>('[data-dialogue-action="true"]')).map(
+      (el) => el.getAttribute('data-speaker-color'),
+    );
+    expect(actionColors).toEqual(['2', '3', '3']);
     expect(text()).toContain('Mercador e Guarda desejam encerrar a conversa.');
 
     // Se o 2º NPC falhar numa rodada, a fala do jogador e a do 1º NPC já aparecem na tela,
@@ -906,6 +914,12 @@ describe('UI — sessão', () => {
         !!button('Tentar novamente (Guarda)'),
       'fala do jogador + 1º NPC visíveis e botão Tentar novamente (Guarda)',
     );
+    // Turno do jogador fica em bloco destacado com texto normal (sem itálico) e cor 1
+    const playerTurn = document.querySelector<HTMLElement>('[data-dialogue-turn="player"]')!;
+    expect(playerTurn).toBeTruthy();
+    expect(playerTurn.querySelector('p')!.className).toContain('text-ink');
+    expect(playerTurn.querySelector('p')!.className).not.toContain('italic');
+    expect(playerTurn.querySelector('strong')!.getAttribute('data-speaker-color')).toBe('1');
     expect(document.querySelector('[data-dialogue-retry="true"]')).toBeTruthy();
 
     gateway.queue(npcJson('Desculpe a demora, Kira.'));
