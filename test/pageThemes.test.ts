@@ -12,7 +12,25 @@ const CSS = readFileSync(join(process.cwd(), 'client', 'styles.css'), 'utf8').re
 
 const THEMES = ['medieval', 'cyberpunk', 'pos-apocaliptico', 'contemporaneo', 'aventura'] as const;
 const MODES = ['light', 'dark'] as const;
-const REQUIRED = ['--bg-main', '--bg-panel', '--text-main', '--text-muted', '--text-strong', '--accent', '--border', '--page-bg', '--page-border', '--page-shadow'];
+const REQUIRED = [
+  '--bg-main',
+  '--bg-panel',
+  '--text-main',
+  '--text-muted',
+  '--text-strong',
+  '--accent',
+  '--border',
+  '--page-bg',
+  '--page-border',
+  '--page-shadow',
+  '--dialogue-player-bg',
+  '--speaker-1',
+  '--speaker-2',
+  '--speaker-3',
+  '--speaker-4',
+  '--speaker-5',
+  '--speaker-6',
+];
 
 function tokens(theme: string, mode: string): Record<string, string> {
   const wanted = `.theme-${theme}.mode-${mode}`;
@@ -77,6 +95,14 @@ describe('cartão de página nos 10 temas', () => {
 
     it('a borda da folha também aparece contra a própria folha (divisórias do cabeçalho e do rodapé)', () => {
       expect(contrast(t['--page-border']!, t['--page-bg']!)).toBeGreaterThanOrEqual(1.2);
+    });
+
+    it('cores dos falantes e fundo do turno do jogador têm contraste legível no bate-papo (≥ 4,5:1)', () => {
+      expect(contrast(t['--text-main']!, t['--dialogue-player-bg']!)).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(t['--speaker-1']!, t['--dialogue-player-bg']!)).toBeGreaterThanOrEqual(4.5);
+      for (const slot of ['--speaker-2', '--speaker-3', '--speaker-4', '--speaker-5', '--speaker-6']) {
+        expect(contrast(t[slot]!, t['--bg-panel']!), `${theme}/${mode} ${slot}`).toBeGreaterThanOrEqual(4.5);
+      }
     });
   });
 });

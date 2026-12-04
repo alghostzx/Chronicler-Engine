@@ -759,6 +759,21 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
     const participants = d.dialogue.participants ?? [];
     const multi = participants.length > 1 || d.dialogue.npc_name.includes(' e ');
     const controlsDisabled = busy || d.waiting;
+
+    // Cores sequenciais da conversa (não persistidas): jogador = 1, NPCs = 2..6 (ciclando só entre 2..6).
+    const npcColorMap = new Map<string, number>();
+    const assignNpcSlot = (name: string): number => {
+      const existing = npcColorMap.get(name);
+      if (existing !== undefined) return existing;
+      const slot = (npcColorMap.size % 5) + 2;
+      npcColorMap.set(name, slot);
+      return slot;
+    };
+    for (const p of participants) assignNpcSlot(p.npc_name);
+    for (const m of d.messages) {
+      if (m.sender === 'npc') assignNpcSlot(m.speaker_name || d.dialogue.npc_name);
+    }
+
     return h(
       'section',
       { class: 'card border-accent font-sans text-base', 'aria-label': `${redoing ? 'Refazendo diálogo' : 'Diálogo'} com ${d.dialogue.npc_name}` },
@@ -769,8 +784,9 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
         h(
           'div',
           { class: 'flex flex-wrap items-center gap-1.5', 'aria-label': multi ? 'Personagens no diálogo' : 'Personagem no diálogo' },
-          ...participants.map((p) =>
-            h(
+          ...participants.map((p) => {
+            const slot = assignNpcSlot(p.npc_name);
+            return h(
               'button',
               {
                 class: 'btn px-2.5 py-1 text-xs',
@@ -778,11 +794,17 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
                 disabled: controlsDisabled,
                 title: `Ver e editar o cérebro de ${p.npc_name}`,
                 'aria-label': `Cérebro de ${p.npc_name}`,
+                'data-speaker-color': String(slot),
                 onClick: () => openParticipantModal(p),
               },
+              h('span', {
+                class: 'dialogue-speaker-dot',
+                style: `background: var(--speaker-${slot})`,
+                'aria-hidden': 'true',
+              }),
               `🧠 ${p.npc_name}`,
-            ),
-          ),
+            );
+          }),
           h(
             'button',
             {
@@ -803,26 +825,35 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
         'div',
         { class: 'space-y-2' },
         ...d.messages.flatMap((m) => {
-          const speaker = m.sender === 'npc' ? m.speaker_name || d.dialogue.npc_name : playerLabel;
+          const isPlayer = m.sender === 'player';
+          const speaker = isPlayer ? playerLabel : m.speaker_name || d.dialogue.npc_name;
+          const slot = isPlayer ? 1 : assignNpcSlot(speaker);
+          const colorVar = `var(--speaker-${slot})`;
           const segments = splitDialogueSegments(m.content);
-          return segments.map((seg) => {
+          const lines = segments.map((seg) => {
             if (seg.kind === 'action') {
               return h(
                 'p',
                 {
-                  class: 'border-l-2 border-accent pl-2.5 text-sm italic text-muted',
+                  class: 'border-l-2 pl-2.5 text-sm italic text-muted',
+                  style: `border-left-color: ${colorVar}`,
                   'data-dialogue-action': 'true',
+                  'data-speaker-color': String(slot),
                 },
                 formatActionLine(speaker, seg.text),
               );
             }
             return h(
               'p',
-              { class: m.sender === 'npc' ? 'text-ink' : 'text-muted italic' },
-              h('strong', { class: m.sender === 'npc' ? 'text-accent' : 'text-strong' }, `${speaker}: `),
+              { class: 'text-ink' },
+              h('strong', { style: `color: ${colorVar}`, 'data-speaker-color': String(slot) }, `${speaker}: `),
               seg.text,
             );
           });
+          if (isPlayer) {
+            return [h('div', { class: 'dialogue-turn-player', 'data-dialogue-turn': 'player' }, ...lines)];
+          }
+          return lines;
         }),
         d.waiting
           ? h(
