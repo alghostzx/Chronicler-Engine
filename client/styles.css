@@ -486,9 +486,9 @@
   .dialogue-speaker {
     @apply font-display font-bold text-strong;
   }
-  /* Modo Diálogo ativo: turno do jogador com fundo levemente destacado e indicadores de cor por personagem. */
+  /* Modo Diálogo ativo: turno do jogador com fundo levemente destacado (mesmo alinhamento de texto dos NPCs) e indicadores de cor por personagem. */
   .dialogue-turn-player {
-    @apply space-y-2 rounded-lg px-3 py-2;
+    @apply -mx-3 space-y-2 rounded-lg px-3 py-2;
     background: var(--dialogue-player-bg);
   }
   .dialogue-speaker-dot {
