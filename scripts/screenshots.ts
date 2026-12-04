@@ -70,19 +70,10 @@ await turn(
   'A caneca deslizou pelo balcão e parou rente aos seus dedos. Ao ouvir o nome do rei, o murmúrio das mesas vizinhas se apagou, como se alguém tivesse soprado uma vela.\n\n“Quem pergunta pelos mortos costuma se juntar a eles”, murmurou Elena, a taverneira. Ainda assim, deslizou um pedaço de pergaminho dobrado sob o pano que usava para limpar o balcão.',
   { npc: 'Elena', prompt: 'Você é Elena, taverneira do Corvo Cego: desconfiada, econômica nas palavras, leal aos contrabandistas de Varn. Só revela segredos a quem prova coragem.' },
 );
-gateway.queue(
-  npcJson('Leia depressa e queime depois. O Rei não morreu de febre, forasteiro... e quem o matou ainda janta no castelo.'),
-);
 const active = await app.inject({ method: 'GET', url: `/api/sessions/${medieval}/dialogue/active` });
 const dialogueId = active.json().dialogue.id as string;
-const dlg = await app.inject({
-  method: 'POST',
-  url: `/api/dialogue/${dialogueId}/message`,
-  payload: { message: 'Não vim causar problemas. O que diz esse pergaminho?' },
-});
-if (dlg.statusCode !== 200) throw new Error(`Diálogo falhou: ${dlg.body.slice(0, 300)}`);
 
-// Adiciona um segundo personagem (Guarda Real) para demonstrar a nova barra de participantes multi-NPC
+// Adiciona um segundo personagem (Guarda Real) antes da fala para demonstrar a barra multi-NPC, cores por personagem e ações {…}
 await app.inject({
   method: 'POST',
   url: `/api/dialogue/${dialogueId}/participants`,
@@ -91,6 +82,17 @@ await app.inject({
     dynamic_system_prompt: 'Você é um guarda real corrupto que vigia a taverna discretamente.',
   },
 });
+
+gateway.queue(
+  npcJson('{abaixa o tom e desliza o pergaminho sob o balcão} Leia depressa e queime depois. O Rei não morreu de febre, forasteiro... e quem o matou ainda janta no castelo.'),
+  npcJson('{apoia a mão no punho da espada, observando da mesa do canto} Cuidado com o que sussurra por aqui, taverneira. As paredes de Varn têm ouvidos.'),
+);
+const dlg = await app.inject({
+  method: 'POST',
+  url: `/api/dialogue/${dialogueId}/message`,
+  payload: { message: '{recolhe o pergaminho com calma} Não vim causar problemas. O que diz isso aqui?' },
+});
+if (dlg.statusCode !== 200) throw new Error(`Diálogo falhou: ${dlg.body.slice(0, 300)}`);
 
 const cyber = await createSession(
   'Neon Requiem',

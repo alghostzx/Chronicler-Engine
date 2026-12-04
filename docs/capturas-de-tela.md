@@ -26,19 +26,20 @@ Galeria completa da interface. As imagens são geradas por script (veja [Verific
 | ![Página de diálogo, com o selo e as falas em destaque](screenshots/paginas/dialogo-medieval-light.png) | ![Refazendo um diálogo: página alvo marcada, seguintes esmaecidas](screenshots/paginas/dialogo-refazendo-desktop.png) |
 | **Página de diálogo**: o Narrador escreve a prosa em volta das falas, que ficam literais (selo, ícone *Refazer diálogo*) | **Refazer diálogo**: nada é apagado até encerrar o novo diálogo |
 | ![Diálogo multi-NPC com barra de participantes](screenshots/13-dialogo-multi-npc.png) | ![Modal de edição e geração do cérebro](screenshots/14-dialogo-cerebro-modal.png) |
-| **Diálogo multi-NPC**: barra de participantes (Elena e Guarda Real), seleção de quem fala e adição de novos NPCs | **Cérebro do personagem**: persona, segredos e objetivos editáveis ou gerados com auxílio da IA |
+| **Diálogo multi-NPC**: cores por personagem, faixa destacada do jogador, ações `{…}` e chips de cérebro (Elena e Guarda Real) | **Cérebro do personagem**: persona, segredos e objetivos editáveis manualmente, atualizados (*Editar cérebro com IA*) ou gerados do zero |
 | ![Página de diálogo crua, com o ícone Narrar diálogo](screenshots/paginas/dialogo-cru-desktop.png) | |
 | **Transcrição crua** (fallback ou página antiga): a pena *Narrar diálogo* a reescreve em prosa | |
 
 Veja [Modo Diálogo](modo-dialogo.md).
 
-## As páginas nos 8 temas
+## As páginas nos 10 temas
 
-4 temas × claro e escuro (gerado por `npm run check:paginas`):
+5 temas × claro e escuro (gerado por `npm run check:paginas`):
 
 | | Claro | Escuro |
 | --- | --- | --- |
 | **Medieval** | ![Medieval claro](screenshots/paginas/medieval-light.png) | ![Medieval escuro](screenshots/paginas/medieval-dark.png) |
+| **Aventura** | ![Aventura claro](screenshots/paginas/aventura-light.png) | ![Aventura escuro](screenshots/paginas/aventura-dark.png) |
 | **Cyberpunk** | ![Cyberpunk claro](screenshots/paginas/cyberpunk-light.png) | ![Cyberpunk escuro](screenshots/paginas/cyberpunk-dark.png) |
 | **Pós-apocalíptico** | ![Pós-apocalíptico claro](screenshots/paginas/pos-apocaliptico-light.png) | ![Pós-apocalíptico escuro](screenshots/paginas/pos-apocaliptico-dark.png) |
 | **Contemporâneo** | ![Contemporâneo claro](screenshots/paginas/contemporaneo-light.png) | ![Contemporâneo escuro](screenshots/paginas/contemporaneo-dark.png) |
