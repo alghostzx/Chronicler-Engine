@@ -354,4 +354,26 @@ describe('UI — configurações de voz', () => {
     // Um único seletor vale para prosa e diálogo: não há mais um à parte para os diálogos.
     expect(byLabel('Narração automática dos diálogos desta sessão')).toBeNull();
   });
+
+  it('desativar a narração nativa em Opções recolhe o cartão e oculta toda a UI de áudio nas crônicas e volumes', async () => {
+    await boot('#/opcoes');
+    const toggle = (await waitFor(() => document.querySelector<HTMLInputElement>('#tts-enabled'), 'checkbox tts-enabled'))!;
+    expect(toggle.checked).toBe(true);
+    toggle.checked = false;
+    toggle.dispatchEvent(new Event('change'));
+    await waitFor(() => !!document.querySelector('[data-tts-disabled-notice="true"]'), 'aviso de narração desativada');
+    expect(document.querySelector('#tts-auto')).toBeNull();
+    expect(byLabel('Voz do narrador')).toBeNull();
+
+    // Na sessão (mesmo servidor): nenhum botão de áudio nos cartões nem seção de voz em Opções da Crônica
+    location.hash = `#/s/${sessionId}`;
+    await waitFor(() => card(1), 'cartão 1');
+    expect(byLabel('Ouvir esta página')).toBeNull();
+    expect(byLabel('Reproduzir a partir daqui')).toBeNull();
+    expect(byLabel('Opções do áudio')).toBeNull();
+    click(byLabel('Contexto da sessão')!);
+    click(await waitFor(() => Array.from(document.querySelectorAll<HTMLElement>('[role=tab]')).find((t) => t.getAttribute('aria-label') === 'Opções da Crônica'), 'aba Opções da Crônica'));
+    await waitFor(() => byLabel('Modelo da sessão'), 'opções da crônica carregadas');
+    expect(byLabel('Narração automática desta sessão')).toBeNull();
+  });
 });

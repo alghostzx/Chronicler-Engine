@@ -159,7 +159,7 @@ export async function renderVolume(
         h('h2', { class: 'mb-2 font-display text-xs uppercase tracking-widest text-muted' }, `Volume ${archive!.volume_number} — páginas ${archive!.covered_page_start_index} a ${archive!.covered_page_end_index} · sinopse`),
         ...paragraphs(archive!.summary_text).map((p) => h('p', { class: 'mb-2 last:mb-0' }, p)),
         h('p', { class: 'mt-3 text-xs text-muted' }, `Somente leitura. Estas ${pageCount} páginas já foram resumidas na crônica e não fazem mais parte do contexto da IA.`),
-        pages.length > 0
+        pages.length > 0 && detail.tts_enabled !== false
           ? h(
               'div',
               { class: 'mt-3 flex items-center gap-2' },
@@ -186,6 +186,7 @@ export async function renderVolume(
           laterCount: pages.filter((x) => x.order_index > p.order_index).length,
           onPlayFromHere: () => void playFromHere(p),
           shareEnabled: detail.session.share_enabled,
+          ttsEnabled: detail.tts_enabled !== false,
         }),
       ),
       h(

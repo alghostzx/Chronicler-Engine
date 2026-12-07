@@ -65,6 +65,7 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: AppContext): vo
       archives: repos.archives.list(session.id),
       archived_pages: repos.pages.listArchivedIndex(session.id),
       active_dialogue: active ? publicDialogue(active, repos.dialogues.listParticipants(active.id)) : null,
+      tts_enabled: ctx.audio.getSettings().enabled,
     };
   });
 

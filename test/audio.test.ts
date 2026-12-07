@@ -465,6 +465,19 @@ describe('geração automática', () => {
     // null volta a herdar
     const inherit = await t.app.inject({ method: 'PUT', url: `/api/sessions/${sessionId}/context`, payload: { tts_auto: null } });
     expect(inherit.json().session.tts_auto).toBeNull();
+
+    // Desligar a narração nativa globalmente bloqueia geração automática mesmo com tts_auto = true na sessão
+    await t.app.inject({ method: 'PUT', url: `/api/sessions/${sessionId}/context`, payload: { tts_auto: true } });
+    const dis = await t.app.inject({ method: 'PUT', url: '/api/settings/tts', payload: { enabled: false } });
+    expect(dis.statusCode).toBe(200);
+    expect(dis.json().enabled).toBe(false);
+    const detailRes = await t.app.inject({ method: 'GET', url: `/api/sessions/${sessionId}` });
+    expect(detailRes.json().tts_enabled).toBe(false);
+    const callsBefore = t.gateway.synthRequests.length;
+    t.gateway.queue(narratorJson('Silêncio total.'));
+    await next();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(t.gateway.synthRequests).toHaveLength(callsBefore);
   });
 
   it('falha de áudio (sem chave de voz etc.) nunca derruba o turno narrativo', async () => {
