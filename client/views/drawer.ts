@@ -411,28 +411,30 @@ export function createDrawer(hooks: DrawerHooks): { el: HTMLElement; refresh(): 
           ),
           h('p', { class: 'text-xs text-muted' }, 'A chave da API e o modelo padrão global ficam em “Opções”, no menu inicial.'),
         ),
-        h(
-          'section',
-          { class: 'space-y-3 border-t border-line pt-5' },
-          h('h3', { class: 'font-display text-xs uppercase tracking-wider text-strong' }, 'Narração por voz'),
-          h('div', null, h('label', { class: 'label' }, 'Narração automática'), voiceSelect),
-          h(
-            'p',
-            { class: 'text-xs text-muted' },
-            'Ligada, o áudio de cada página nova é gerado em segundo plano pela voz configurada, e consome tokens de voz da API. Desligada, use o ícone de alto-falante de cada página para gerar o áudio quando quiser.',
-          ),
-          h(
-            'button',
-            {
-              class: 'btn btn-primary',
-              type: 'button',
-              onClick: () =>
-                void save({ tts_auto: voiceSelect.value === 'inherit' ? null : voiceSelect.value === 'on' }, 'Narração automática salva.'),
-            },
-            'Salvar voz',
-          ),
-          h('p', { class: 'text-xs text-muted' }, 'A voz, o estilo, o modelo de voz e o padrão global ficam em “Narração por voz”, em “Opções” no menu inicial.'),
-        ),
+        tts && !tts.enabled
+          ? null
+          : h(
+              'section',
+              { class: 'space-y-3 border-t border-line pt-5' },
+              h('h3', { class: 'font-display text-xs uppercase tracking-wider text-strong' }, 'Narração por voz'),
+              h('div', null, h('label', { class: 'label' }, 'Narração automática'), voiceSelect),
+              h(
+                'p',
+                { class: 'text-xs text-muted' },
+                'Ligada, o áudio de cada página nova é gerado em segundo plano pela voz configurada, e consome tokens de voz da API. Desligada, use o ícone de alto-falante de cada página para gerar o áudio quando quiser.',
+              ),
+              h(
+                'button',
+                {
+                  class: 'btn btn-primary',
+                  type: 'button',
+                  onClick: () =>
+                    void save({ tts_auto: voiceSelect.value === 'inherit' ? null : voiceSelect.value === 'on' }, 'Narração automática salva.'),
+                },
+                'Salvar voz',
+              ),
+              h('p', { class: 'text-xs text-muted' }, 'A voz, o estilo, o modelo de voz e o padrão global ficam em “Narração por voz”, em “Opções” no menu inicial.'),
+            ),
         shareSection,
       ),
     );

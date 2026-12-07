@@ -134,11 +134,12 @@ export interface SettingsInfo {
 }
 
 export interface TtsSettingsInfo {
+  enabled: boolean;
   auto_default: boolean;
   model: string;
   voice: string;
   style: string;
-  defaults: { auto_default: boolean; model: string; voice: string; style: string };
+  defaults: { enabled: boolean; auto_default: boolean; model: string; voice: string; style: string };
   models: { id: string; label: string }[];
   voices: { id: string; trait: string }[];
   style_max: number;
@@ -168,6 +169,7 @@ export interface SessionDetail {
   archives: Archive[];
   archived_pages?: ArchivedPageSummary[];
   active_dialogue: Dialogue | null;
+  tts_enabled?: boolean;
 }
 
 export interface CompactionPreview {

@@ -43,6 +43,7 @@ export const TTS_VOICES: { id: string; trait: string }[] = [
 ];
 
 export const TTS_DEFAULTS = {
+  enabled: true,
   auto_default: false,
   model: 'gemini-3.8-flash-tts',
   /** "Mature": a que o autor escolheu entre as amostras (sem sotaque marcado). */

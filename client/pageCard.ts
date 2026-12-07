@@ -43,6 +43,8 @@ export interface PageCardOptions {
   onPlayFromHere?: () => void;
   /** Quando `true`, exibe o botão de copiar permalink público (`/share/p/:id`) no rodapé da página. */
   shareEnabled?: boolean;
+  /** Quando `false`, oculta todos os controles de narração nativa (Ouvir, Opções do áudio, Reproduzir a partir daqui). Padrão: `true`. */
+  ttsEnabled?: boolean;
 }
 
 /** Cabeçalho comum: "Página N" (número absoluto, nunca reaproveitado) e, se houver, o selo da página. */
@@ -84,28 +86,32 @@ export function pageCard(o: PageCardOptions): HTMLElement {
       ...paragraphs(page.generated_text).flatMap((p) => pageParagraphs(p, page.kind === 'dialogue' && page.raw_dialogue)),
     ),
   ];
-  // Narração: o botão "Ouvir" (e o menu de opções do áudio, quando há áudio pronto) ficam sempre no
-  // rodapé, inclusive em páginas somente leitura como as de volumes; o painel de geração/erro logo
-  // acima. O player (tocar, posição, velocidade) mora na barra fixa da tela, não no cartão.
-  const audio = audioControls(page, { sessionTitle: o.sessionTitle ?? 'Crônica' });
-  children.push(audio.panel);
+  const ttsEnabled = o.ttsEnabled !== false;
   // Grupo à esquerda do rodapé (a dica ancora no início); as ações de edição ficam à direita.
-  const start = h('div', { class: 'page-card-actions-start' }, audio.button, audio.menu.el);
-  const footer: HTMLElement[] = [start];
+  const start = h('div', { class: 'page-card-actions-start' });
   const last = (o.laterCount ?? 0) === 0;
-  const playFrom = iconButton({
-    icon: 'playFrom',
-    label: PAGE_ACTIONS.playFromHere,
-    tip: last
-      ? 'Esta já é a última página; use “Ouvir”'
-      : 'Reproduzir a partir daqui, em sequência, até a última página (pergunta antes de gerar o que faltar)',
-    align: 'start',
-    up: true,
-    extraClass: 'page-action',
-    disabled: last,
-    onClick: o.onPlayFromHere,
-  });
-  start.append(playFrom);
+  if (ttsEnabled) {
+    // Narração: o botão "Ouvir" (e o menu de opções do áudio, quando há áudio pronto) ficam sempre no
+    // rodapé, inclusive em páginas somente leitura como as de volumes; o painel de geração/erro logo
+    // acima. O player (tocar, posição, velocidade) mora na barra fixa da tela, não no cartão.
+    const audio = audioControls(page, { sessionTitle: o.sessionTitle ?? 'Crônica' });
+    children.push(audio.panel);
+    start.append(audio.button, audio.menu.el);
+    const playFrom = iconButton({
+      icon: 'playFrom',
+      label: PAGE_ACTIONS.playFromHere,
+      tip: last
+        ? 'Esta já é a última página; use “Ouvir”'
+        : 'Reproduzir a partir daqui, em sequência, até a última página (pergunta antes de gerar o que faltar)',
+      align: 'start',
+      up: true,
+      extraClass: 'page-action',
+      disabled: last,
+      onClick: o.onPlayFromHere,
+    });
+    start.append(playFrom);
+  }
+  const footer: HTMLElement[] = [start];
   if (o.shareEnabled) {
     start.append(
       iconButton({
@@ -166,6 +172,8 @@ export function pageCard(o: PageCardOptions): HTMLElement {
       ),
     );
   }
-  children.push(h('footer', { class: 'page-card-actions', role: 'group', 'aria-label': `Ações da página ${page.order_index}` }, ...footer));
+  if (start.childElementCount > 0 || footer.length > 1) {
+    children.push(h('footer', { class: 'page-card-actions', role: 'group', 'aria-label': `Ações da página ${page.order_index}` }, ...footer));
+  }
   return h('section', { class: `page-card ${o.dimmed ? 'is-dimmed' : ''} ${o.replacing ? 'is-replaced' : ''}`, 'data-page-id': page.id, 'data-page-index': String(page.order_index) }, ...children);
 }

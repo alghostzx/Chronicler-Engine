@@ -24,7 +24,7 @@ Eventos SSE e o ciclo de geração: [Arquitetura](arquitetura.md#ciclo-de-uma-ge
 | --- | --- |
 | `GET /api/sessions` | `{ sessions }`: as crônicas salvas |
 | `POST /api/sessions` | Cria (`201 { session }`). `title` obrigatório; `system_rules`, `world_context`, `active_theme`, `token_limit` (1.000–10.000.000), `model`, `tts_auto` opcionais |
-| `GET /api/sessions/:id` | `{ session, pages, archives, archived_pages, active_dialogue }`: páginas ativas já com `audio` (só metadados) e o diálogo ativo (com `participants` e seus cérebros) |
+| `GET /api/sessions/:id` | `{ session, pages, archives, archived_pages, active_dialogue, tts_enabled }`: páginas ativas já com `audio` (só metadados), o diálogo ativo (com `participants` e seus cérebros) e se a narração nativa está habilitada |
 | `PUT /api/sessions/:id/context` | Atualiza os mesmos campos de `POST` (ao menos um) |
 | `POST /api/sessions/:id/share/enable` | Ativa irreversivelmente o compartilhamento por permalink (`share_enabled = true`) nesta crônica |
 | `DELETE /api/sessions/:id` | Exclui (cascata) e cancela os jobs de áudio |
@@ -93,7 +93,7 @@ Funcionamento em [Narração por voz](narracao-por-voz.md).
 | `GET /api/sessions/:id/audio` | `{ pages: [{ page_id, order_index, kind, audio }] }`: estado do áudio de todas as páginas ativas, sem bytes (reprodução contínua) |
 | `POST /api/sessions/:id/audio/batch` | `{ from_page_id }`: agenda, em ordem, as páginas dali até a última que não têm áudio válido nem job (retenta as com erro); `{ started, pages }`; `409 missing_api_key` antes de agendar; idempotente |
 | `POST /api/sessions/:id/audio/cancel` | `{ page_ids }`: cancela jobs só de páginas dessa sessão; `{ cancelled, pages }` |
-| `GET /api/settings/tts` | Configuração (`auto_default`, `model`, `voice`, `style`) mais `defaults`, `models`, `voices`, `style_max` e `usage` (soma de `page_audio` e `page_audio_chunks`) |
+| `GET /api/settings/tts` | Configuração (`enabled`, `auto_default`, `model`, `voice`, `style`) mais `defaults`, `models`, `voices`, `style_max` e `usage` (soma de `page_audio` e `page_audio_chunks`) |
 | `PUT /api/settings/tts` | Atualiza a configuração (ao menos um campo) |
 | `POST /api/settings/tts/sample` | Gera uma amostra de voz (MP3) com a configuração atual ou a informada; não é guardada |
 | `DELETE /api/audio` | Apaga **todos** os áudios e trechos em cache; `{ deleted, usage }` |

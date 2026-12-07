@@ -24,6 +24,24 @@ export function createTtsSettingsCard(): HTMLElement {
   let tts: TtsSettingsInfo;
 
   function render(): void {
+    const enabled = h('input', { type: 'checkbox', id: 'tts-enabled', class: 'mr-2', checked: tts.enabled });
+    enabled.addEventListener('change', async () => {
+      try {
+        const r = await api<TtsSettingsInfo>('PUT', '/api/settings/tts', { enabled: enabled.checked });
+        tts = { ...tts, enabled: r.enabled, usage: r.usage };
+        toast(
+          r.enabled
+            ? 'Narração por voz nativa ativada.'
+            : 'Narração por voz nativa ocultada. Controles de áudio removidos das crônicas e geração automática bloqueada.',
+          'success',
+        );
+        render();
+      } catch (err) {
+        enabled.checked = !enabled.checked;
+        toast((err as Error).message, 'error');
+      }
+    });
+
     const auto = h('input', { type: 'checkbox', id: 'tts-auto', class: 'mr-2', checked: tts.auto_default });
     auto.addEventListener('change', async () => {
       try {
@@ -126,14 +144,43 @@ export function createTtsSettingsCard(): HTMLElement {
       }
     });
 
+    const enabledToggle = h(
+      'label',
+      { class: 'flex items-start text-sm font-medium text-ink', for: 'tts-enabled' },
+      enabled,
+      h(
+        'span',
+        null,
+        'Habilitar narração por voz nativa (Gemini TTS) ',
+        h('span', { class: 'font-normal text-muted' }, '(desmarque para ocultar todos os botões de áudio nas crônicas e bloquear a geração automática — ideal se você usa o ElevenReader).'),
+      ),
+    );
+
+    if (!tts.enabled) {
+      mount(
+        body,
+        enabledToggle,
+        h(
+          'p',
+          { class: 'text-sm text-muted', 'data-tts-disabled-notice': 'true' },
+          'A narração por voz nativa está desativada. Todos os controles de áudio ficam ocultos nas páginas, volumes e gaveta, e nenhuma narração automática é gerada. Os áudios já salvos continuam preservados caso você reative depois.',
+        ),
+        ...(tts.usage.count > 0
+          ? [h('hr', { class: 'border-line' }), h('div', { class: 'flex flex-wrap items-center justify-between gap-2' }, usage, purge)]
+          : []),
+      );
+      return;
+    }
+
     mount(
       body,
+      enabledToggle,
       h(
         'p',
         { class: 'text-sm text-muted' },
         'Um narrador lê as páginas em voz alta (Gemini TTS, em português do Brasil). O áudio fica guardado no banco, então ouvir de novo não gasta nada; ele é descartado se a página for editada, re-gerada ou ramificada.',
       ),
-      h('label', { class: 'flex items-start text-sm text-ink', for: 'tts-auto' }, auto, h('span', null, 'Narrar automaticamente cada página nova ', h('span', { class: 'text-muted' }, '(inclusive as de diálogo; padrão global; cada crônica pode mudar isso na gaveta de contexto → Voz). Consome tokens de voz.'))),
+      h('label', { class: 'flex items-start text-sm text-ink', for: 'tts-auto' }, auto, h('span', null, 'Narrar automaticamente cada página nova ', h('span', { class: 'text-muted' }, '(inclusive as de diálogo; padrão global; cada crônica pode mudar isso na gaveta → Opções da Crônica). Consome tokens de voz.'))),
       h(
         'div',
         { class: 'grid grid-cols-1 gap-3 sm:grid-cols-2' },

@@ -11,6 +11,7 @@ import { RateLimiter } from './rateLimiter.js';
 import { cleanForSpeech, DEFAULT_CHUNK_CHARS, splitForSpeech } from './text.js';
 
 export interface TtsSettings {
+  enabled: boolean;
   auto_default: boolean;
   model: string;
   voice: string;
@@ -18,6 +19,7 @@ export interface TtsSettings {
 }
 
 const KEYS = {
+  enabled: 'tts_enabled',
   auto_default: 'tts_auto_default',
   model: 'tts_model',
   voice: 'tts_voice',
@@ -111,7 +113,9 @@ export class AudioService {
   // --- Configuração ----------------------------------------------------------------------------
   getSettings(): TtsSettings {
     const s = this.repos.settings;
+    const rawEnabled = s.get(KEYS.enabled);
     return {
+      enabled: rawEnabled === undefined ? TTS_DEFAULTS.enabled : rawEnabled !== '0',
       auto_default: s.get(KEYS.auto_default) === '1',
       model: s.get(KEYS.model) ?? TTS_DEFAULTS.model,
       voice: s.get(KEYS.voice) ?? TTS_DEFAULTS.voice,
@@ -121,6 +125,10 @@ export class AudioService {
 
   updateSettings(patch: Partial<TtsSettings>): TtsSettings {
     const s = this.repos.settings;
+    if (patch.enabled !== undefined) {
+      s.set(KEYS.enabled, patch.enabled ? '1' : '0');
+      if (!patch.enabled) this.cancelAll();
+    }
     if (patch.auto_default !== undefined) s.set(KEYS.auto_default, patch.auto_default ? '1' : '0');
     if (patch.model !== undefined) s.set(KEYS.model, patch.model);
     if (patch.voice !== undefined) s.set(KEYS.voice, patch.voice);
@@ -128,9 +136,11 @@ export class AudioService {
     return this.getSettings();
   }
 
-  /** A sessão usa o próprio valor; sem ele (`null`), vale o padrão global (desligado de fábrica). Vale para páginas de prosa e de diálogo. */
+  /** A sessão usa o próprio valor; sem ele (`null`), vale o padrão global (desligado de fábrica). Se a narração nativa estiver desligada globalmente, nunca gera automaticamente. */
   autoEnabled(session: Pick<Session, 'tts_auto'>): boolean {
-    return session.tts_auto ?? this.getSettings().auto_default;
+    const settings = this.getSettings();
+    if (!settings.enabled) return false;
+    return session.tts_auto ?? settings.auto_default;
   }
 
   // --- Estado ----------------------------------------------------------------------------------

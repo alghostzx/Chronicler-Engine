@@ -430,6 +430,7 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
       onBranch: () => void branchFrom(b, laterCount),
       onPlayFromHere: () => void playFromHere(b),
       shareEnabled: session().share_enabled,
+      ttsEnabled: detail.tts_enabled !== false,
     });
   }
 

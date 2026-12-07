@@ -202,7 +202,7 @@ export function registerAudioRoutes(app: FastifyInstance, ctx: AppContext): void
     usage: audio.usage(),
   }));
 
-  app.put<{ Body: { auto_default?: boolean; model?: string; voice?: string; style?: string } }>(
+  app.put<{ Body: { enabled?: boolean; auto_default?: boolean; model?: string; voice?: string; style?: string } }>(
     '/api/settings/tts',
     {
       schema: {
@@ -211,6 +211,7 @@ export function registerAudioRoutes(app: FastifyInstance, ctx: AppContext): void
           additionalProperties: false,
           minProperties: 1,
           properties: {
+            enabled: { type: 'boolean' },
             auto_default: { type: 'boolean' },
             model: modelField,
             voice: voiceField,
