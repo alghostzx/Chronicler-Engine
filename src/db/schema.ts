@@ -33,7 +33,7 @@
  * descreve o schema de um banco NOVO; a ordem das colunas acrescentadas é a mesma dos `ALTER TABLE`
  * da migração (um teste confere que os dois caminhos geram o mesmo schema).
  */
-export const SCHEMA_VERSION = 9;
+export const SCHEMA_VERSION = 10;
 
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS app_settings (
@@ -52,7 +52,8 @@ CREATE TABLE IF NOT EXISTS sessions (
     model TEXT,
     tts_auto INTEGER,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    share_enabled INTEGER NOT NULL DEFAULT 0 CHECK (share_enabled IN (0, 1))
 );
 
 CREATE TABLE IF NOT EXISTS narrative_pages (
@@ -157,4 +158,16 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_dialogue_page
     ON dialogue_sessions(page_id) WHERE page_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_audio_chunks_lookup
     ON page_audio_chunks(page_id, chunk_sha256, voice, model, style);
+
+CREATE TABLE IF NOT EXISTS share_covers (
+    cache_key TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL,
+    theme TEXT NOT NULL,
+    fingerprint TEXT NOT NULL,
+    png BLOB NOT NULL,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_share_covers_session ON share_covers(session_id);
 `;

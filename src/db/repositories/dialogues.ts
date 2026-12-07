@@ -1,6 +1,6 @@
-import { randomUUID } from 'node:crypto';
 import type { Db } from '../connection.js';
 import type { DialogueMessage, DialogueParticipant, DialogueSession } from '../types.js';
+import { uuidv7 } from '../uuidv7.js';
 
 export class DialogueActiveError extends Error {
   constructor(sessionId: string) {
@@ -41,7 +41,7 @@ export class DialoguesRepository {
       participants?: NewDialogueParticipant[];
     } = {},
   ): DialogueSession {
-    const id = randomUUID();
+    const id = uuidv7();
     const list =
       opts.participants && opts.participants.length > 0
         ? opts.participants
@@ -63,7 +63,7 @@ export class DialoguesRepository {
            VALUES (?, ?, ?, ?, ?)`,
         );
         list.forEach((p, idx) => {
-          ins.run(randomUUID(), id, idx + 1, p.npc_name, p.dynamic_system_prompt);
+          ins.run(uuidv7(), id, idx + 1, p.npc_name, p.dynamic_system_prompt);
         });
       })();
     } catch (err) {
@@ -106,7 +106,7 @@ export class DialoguesRepository {
   }
 
   addParticipant(dialogueSessionId: string, npcName: string, dynamicSystemPrompt: string): DialogueParticipant {
-    const id = randomUUID();
+    const id = uuidv7();
     this.db.transaction(() => {
       const row = this.db
         .prepare('SELECT COALESCE(MAX(order_index), 0) AS max_idx FROM dialogue_participants WHERE dialogue_session_id = ?')
@@ -184,7 +184,7 @@ export class DialoguesRepository {
          VALUES (?, ?, ?, ?, ?)`,
       );
       participants.forEach((p, idx) => {
-        ins.run(randomUUID(), dialogueSessionId, idx + 1, p.npc_name, p.dynamic_system_prompt);
+        ins.run(uuidv7(), dialogueSessionId, idx + 1, p.npc_name, p.dynamic_system_prompt);
       });
       this.syncSessionSummary(dialogueSessionId);
     })();
@@ -236,7 +236,7 @@ export class DialoguesRepository {
     content: string,
     speakerName?: string | null,
   ): DialogueMessage {
-    const id = randomUUID();
+    const id = uuidv7();
     let resolvedSpeaker: string | null = null;
     if (sender === 'npc') {
       resolvedSpeaker =

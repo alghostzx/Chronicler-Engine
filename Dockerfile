@@ -41,8 +41,8 @@ COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/public ./public
 
 # su-exec + entrypoint: ajusta a posse do volume /data (bind mount criado como root pelo Docker)
-# e roda o servidor como o usuário "node", sem privilégios.
-RUN apk add --no-cache su-exec && mkdir -p /data && chown node:node /data
+# e roda o servidor como o usuário "node", sem privilégios. font-dejavu garante fontes para capas PNG.
+RUN apk add --no-cache su-exec font-dejavu && mkdir -p /data && chown node:node /data
 COPY --chmod=755 docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 VOLUME ["/data"]
 

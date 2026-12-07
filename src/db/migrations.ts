@@ -1,4 +1,5 @@
 import type { Db } from './connection.js';
+import { isLegacyUuidV4, parseSqliteTimestampMs, uuidv7 } from './uuidv7.js';
 
 /**
  * Migrações do banco (SQLite `PRAGMA user_version`).
@@ -17,6 +18,8 @@ export interface Migration {
   /** Versão do schema depois de aplicada. */
   version: number;
   description: string;
+  /** Quando `true`, desliga FKs fora da transação e valida `PRAGMA foreign_key_check` antes do commit. */
+  disableForeignKeys?: boolean;
   up(db: Db): void;
 }
 
@@ -121,6 +124,87 @@ export const MIGRATIONS: readonly Migration[] = [
         ALTER TABLE dialogue_sessions ADD COLUMN pending_participant_id TEXT;
         ALTER TABLE dialogue_sessions ADD COLUMN pending_pass_turn INTEGER NOT NULL DEFAULT 0;
       `);
+    },
+  },
+  {
+    version: 10,
+    description: 'compartilhamento por crônica (share_enabled), cache de capas (share_covers) e migração retroativa de UUIDv4 para UUIDv7',
+    disableForeignKeys: true,
+    up(db) {
+      db.exec(`
+        ALTER TABLE sessions ADD COLUMN share_enabled INTEGER NOT NULL DEFAULT 0 CHECK (share_enabled IN (0, 1));
+        CREATE TABLE IF NOT EXISTS share_covers (
+            cache_key TEXT PRIMARY KEY,
+            session_id TEXT NOT NULL,
+            theme TEXT NOT NULL,
+            fingerprint TEXT NOT NULL,
+            png BLOB NOT NULL,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE CASCADE
+        );
+        CREATE INDEX IF NOT EXISTS idx_share_covers_session ON share_covers(session_id);
+      `);
+
+      // Gera mapa de remapeamento UUIDv4 (e legado `<uuidv4>-pN`) -> UUIDv7 preservando o timestamp `created_at` de cada registro.
+      const buildIdMap = (table: string, orderBy = 'created_at ASC, rowid ASC'): Map<string, string> => {
+        const rows = db.prepare(`SELECT id, created_at FROM ${table} ORDER BY ${orderBy}`).all() as {
+          id: string;
+          created_at: string | null;
+        }[];
+        const map = new Map<string, string>();
+        let prevMs = 0;
+        for (const row of rows) {
+          if (!isLegacyUuidV4(row.id)) continue;
+          let ms = parseSqliteTimestampMs(row.created_at);
+          if (ms <= prevMs) ms = prevMs + 1;
+          prevMs = ms;
+          map.set(row.id, uuidv7(ms));
+        }
+        return map;
+      };
+
+      const remapColumn = (table: string, column: string, map: Map<string, string>): void => {
+        if (map.size === 0) return;
+        const stmt = db.prepare(`UPDATE ${table} SET ${column} = ? WHERE ${column} = ?`);
+        for (const [oldId, newId] of map) {
+          stmt.run(newId, oldId);
+        }
+      };
+
+      const sessionMap = buildIdMap('sessions');
+      const pageMap = buildIdMap('narrative_pages', 'session_id ASC, order_index ASC');
+      const archiveMap = buildIdMap('chronicle_archives', 'session_id ASC, volume_number ASC');
+      const dialogueMap = buildIdMap('dialogue_sessions');
+      const participantMap = buildIdMap('dialogue_participants', 'dialogue_session_id ASC, order_index ASC');
+      const messageMap = buildIdMap('dialogue_messages');
+
+      // 1. sessions e todas as FKs para sessions.id
+      remapColumn('sessions', 'id', sessionMap);
+      remapColumn('narrative_pages', 'session_id', sessionMap);
+      remapColumn('chronicle_archives', 'session_id', sessionMap);
+      remapColumn('dialogue_sessions', 'session_id', sessionMap);
+
+      // 2. narrative_pages e todas as FKs para narrative_pages.id
+      remapColumn('narrative_pages', 'id', pageMap);
+      remapColumn('page_audio', 'page_id', pageMap);
+      remapColumn('page_audio_chunks', 'page_id', pageMap);
+      remapColumn('dialogue_sessions', 'page_id', pageMap);
+      remapColumn('dialogue_sessions', 'redo_page_id', pageMap);
+
+      // 3. chronicle_archives
+      remapColumn('chronicle_archives', 'id', archiveMap);
+
+      // 4. dialogue_sessions e FKs filhas
+      remapColumn('dialogue_sessions', 'id', dialogueMap);
+      remapColumn('dialogue_participants', 'dialogue_session_id', dialogueMap);
+      remapColumn('dialogue_messages', 'dialogue_session_id', dialogueMap);
+
+      // 5. dialogue_participants e pending_participant_id
+      remapColumn('dialogue_participants', 'id', participantMap);
+      remapColumn('dialogue_sessions', 'pending_participant_id', participantMap);
+
+      // 6. dialogue_messages
+      remapColumn('dialogue_messages', 'id', messageMap);
     },
   },
 ];

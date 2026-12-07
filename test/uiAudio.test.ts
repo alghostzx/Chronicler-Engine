@@ -339,15 +339,15 @@ describe('UI — configurações de voz', () => {
     await waitFor(() => created.mock.calls.length === 1 && plays.length === 1, 'amostra tocando');
   });
 
-  it('gaveta da sessão: aba Voz altera a geração automática só desta sessão', async () => {
+  it('gaveta da sessão: aba Opções da Crônica altera a geração automática de voz só desta sessão', async () => {
     await boot('#/s/<id>');
     await waitFor(() => card(1), 'cartão');
     click(byLabel('Contexto da sessão')!);
-    click(await waitFor(() => Array.from(document.querySelectorAll<HTMLElement>('[role=tab]')).find((t) => t.getAttribute('aria-label') === 'Voz'), 'aba Voz'));
+    click(await waitFor(() => Array.from(document.querySelectorAll<HTMLElement>('[role=tab]')).find((t) => t.getAttribute('aria-label') === 'Opções da Crônica'), 'aba Opções da Crônica'));
     const select = await waitFor(() => byLabel('Narração automática desta sessão') as HTMLSelectElement | null, 'seletor');
     expect(select.options[select.selectedIndex]!.textContent).toBe('Herdar o padrão global (desligada)');
     select.value = 'on';
-    click(Array.from(document.querySelectorAll('button')).find((b) => b.textContent === 'Salvar' && b.closest('aside'))!);
+    click(Array.from(document.querySelectorAll('button')).find((b) => b.textContent === 'Salvar voz' && b.closest('aside'))!);
     await waitFor(() => repos.sessions.get(sessionId)!.tts_auto === true, 'tts_auto salvo');
     expect(repos.settings.get('tts_auto_default')).toBeUndefined();
 

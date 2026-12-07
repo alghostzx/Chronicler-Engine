@@ -1,6 +1,6 @@
-import { randomUUID } from 'node:crypto';
 import type { Db } from '../connection.js';
 import type { ArchivedPageSummary, Page, PageKind } from '../types.js';
+import { uuidv7 } from '../uuidv7.js';
 
 type PageRow = Omit<Page, 'is_archived' | 'raw_dialogue'> & { is_archived: number | null; raw_dialogue: number };
 
@@ -25,7 +25,7 @@ export class PagesRepository {
    * arquivados, de modo que os índices nunca são reutilizados após uma compactação.
    */
   append(sessionId: string, input: AppendPageInput): Page {
-    const id = randomUUID();
+    const id = uuidv7();
     const row = this.db
       .prepare('SELECT COALESCE(MAX(order_index), 0) AS max FROM narrative_pages WHERE session_id = ?')
       .get(sessionId) as { max: number };

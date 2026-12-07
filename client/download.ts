@@ -19,8 +19,8 @@ export function filenameFromDisposition(header: string | null, fallback: string)
 
 export type ExportScope = 'all' | 'active' | 'archived';
 
-/** Baixa um endpoint de exportação como .md (via fetch + blob, para tratar erros normalmente). */
-export async function downloadMarkdown(url: string, fallbackName = 'cronica.md'): Promise<string> {
+/** Baixa um arquivo (texto ou binário) de um endpoint de exportação via fetch + blob. */
+export async function downloadFile(url: string, fallbackName: string, mime?: string): Promise<string> {
   let res: Response;
   try {
     res = await fetch(url);
@@ -38,7 +38,8 @@ export async function downloadMarkdown(url: string, fallbackName = 'cronica.md')
     throw new ApiError(message, res.status);
   }
   const name = filenameFromDisposition(res.headers.get('Content-Disposition'), fallbackName);
-  const blob = new Blob([await res.text()], { type: 'text/markdown;charset=utf-8' });
+  const bytes = await res.arrayBuffer();
+  const blob = new Blob([bytes], { type: mime ?? res.headers.get('Content-Type') ?? 'application/octet-stream' });
   const href = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = href;
@@ -50,6 +51,11 @@ export async function downloadMarkdown(url: string, fallbackName = 'cronica.md')
   return name;
 }
 
+/** Baixa um endpoint de exportação como .md (via fetch + blob, para tratar erros normalmente). */
+export function downloadMarkdown(url: string, fallbackName = 'cronica.md'): Promise<string> {
+  return downloadFile(url, fallbackName, 'text/markdown;charset=utf-8');
+}
+
 /** Baixa a história da sessão (escopo: crônica completa, só o Tome ou só as páginas já em volumes). */
 export function downloadStoryMarkdown(sessionId: string, opts: { includeContext: boolean; scope: ExportScope }): Promise<string> {
   const params = new URLSearchParams({ scope: opts.scope });
@@ -57,7 +63,12 @@ export function downloadStoryMarkdown(sessionId: string, opts: { includeContext:
   return downloadMarkdown(`/api/sessions/${sessionId}/export?${params}`);
 }
 
-/** Baixa um volume (sinopse opcional + as páginas que ele consumiu). */
+/** Baixa um volume em Markdown (sinopse opcional + as páginas que ele consumiu). */
 export function downloadVolumeMarkdown(archiveId: string, includeSummary: boolean): Promise<string> {
-  return downloadMarkdown(`/api/archives/${archiveId}/export?include_summary=${includeSummary}`, 'volume.md');
+  return downloadMarkdown(`/api/archives/${archiveId}/export?format=md&include_summary=${includeSummary}`, 'volume.md');
+}
+
+/** Baixa um volume em EPUB 3 (capa temática + cada página como capítulo, sem a sinopse). */
+export function downloadVolumeEpub(archiveId: string): Promise<string> {
+  return downloadFile(`/api/archives/${archiveId}/export?format=epub`, 'volume.epub', 'application/epub+zip');
 }

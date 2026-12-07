@@ -1,5 +1,5 @@
 import type { Page } from './api';
-import { formatActionLine, h, paragraphs, splitDialogueSegments } from './dom';
+import { formatActionLine, h, paragraphs, splitDialogueSegments, toast } from './dom';
 import { audioControls } from './audioUi';
 import { iconButton } from './controls';
 import { icon } from './icons';
@@ -13,6 +13,7 @@ export const PAGE_ACTIONS = {
   branch: 'Ramificar a partir desta página',
   listen: 'Ouvir esta página',
   playFromHere: 'Reproduzir a partir daqui',
+  copyPermalink: 'Copiar permalink da página',
 } as const;
 
 export interface PageCardOptions {
@@ -40,6 +41,8 @@ export interface PageCardOptions {
   onBranch?: () => void;
   /** Reprodução contínua a partir desta página (só no Tome, nunca no leitor de volumes). */
   onPlayFromHere?: () => void;
+  /** Quando `true`, exibe o botão de copiar permalink público (`/share/p/:id`) no rodapé da página. */
+  shareEnabled?: boolean;
 }
 
 /** Cabeçalho comum: "Página N" (número absoluto, nunca reaproveitado) e, se houver, o selo da página. */
@@ -103,6 +106,38 @@ export function pageCard(o: PageCardOptions): HTMLElement {
     onClick: o.onPlayFromHere,
   });
   start.append(playFrom);
+  if (o.shareEnabled) {
+    start.append(
+      iconButton({
+        icon: 'link',
+        label: PAGE_ACTIONS.copyPermalink,
+        tip: 'Copiar permalink público desta página (ex.: para importar no ElevenReader)',
+        align: 'start',
+        up: true,
+        extraClass: 'page-action',
+        onClick: async () => {
+          const url = `${window.location.origin}/share/p/${page.id}`;
+          try {
+            if (navigator.clipboard?.writeText) {
+              await navigator.clipboard.writeText(url);
+            } else {
+              const ta = document.createElement('textarea');
+              ta.value = url;
+              ta.style.position = 'fixed';
+              ta.style.opacity = '0';
+              document.body.appendChild(ta);
+              ta.select();
+              document.execCommand('copy');
+              ta.remove();
+            }
+            toast('Permalink copiado para a área de transferência.', 'success');
+          } catch {
+            toast(`Não foi possível copiar automaticamente. Link: ${url}`, 'info');
+          }
+        },
+      }),
+    );
+  }
   if (!o.readonly) {
     const dialogue = page.kind === 'dialogue';
     const action = (icon: 'pencil' | 'prompt' | 'narrateDialogue' | 'redoDialogue' | 'branch', label: string, tip: string, onClick?: () => void, disabled = false) =>

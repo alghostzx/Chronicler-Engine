@@ -62,13 +62,22 @@ function prepareSchema(db: Db, databasePath: string): void {
     fs.copyFileSync(databasePath, `${databasePath}.v${current}.bak`);
   }
   for (const m of pending) {
+    if (m.disableForeignKeys) db.pragma('foreign_keys = OFF');
     try {
       db.transaction(() => {
         m.up(db);
+        if (m.disableForeignKeys) {
+          const violations = db.pragma('foreign_key_check') as unknown[];
+          if (violations.length > 0) {
+            throw new Error(`Violação de chave estrangeira após migração (${violations.length} registro(s)).`);
+          }
+        }
         db.pragma(`user_version = ${m.version}`);
       })();
     } catch (err) {
       throw new Error(`Falha ao migrar o banco para a versão ${m.version} (${m.description}): ${(err as Error).message}`, { cause: err });
+    } finally {
+      if (m.disableForeignKeys) db.pragma('foreign_keys = ON');
     }
   }
 }

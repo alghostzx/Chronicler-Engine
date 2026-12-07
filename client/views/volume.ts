@@ -9,7 +9,7 @@ import { icon } from '../icons';
 import { pageCard } from '../pageCard';
 import { createPlayerBar } from '../playerBar';
 import { applyTheme } from '../theme';
-import { openVolumeExport } from './volumeExport';
+import { createVolumeExportControl } from './volumeExport';
 
 /**
  * Leitor de volume (rota `#/s/<id>/v/<n>` ou `#/s/<id>/v/<n>?p=<pageIndex>`): as páginas que a compactação
@@ -185,6 +185,7 @@ export async function renderVolume(
           dropCap: p.order_index === 1,
           laterCount: pages.filter((x) => x.order_index > p.order_index).length,
           onPlayFromHere: () => void playFromHere(p),
+          shareEnabled: detail.session.share_enabled,
         }),
       ),
       h(
@@ -209,7 +210,7 @@ export async function renderVolume(
         iconButton({ icon: 'back', label: 'Voltar ao Tome', tip: 'Voltar ao Tome da crônica', align: 'start', href: `#/s/${sessionId}` }),
         h('h1', { class: 'min-w-0 flex-1 truncate font-display text-lg text-strong' }, `${title} — Volume ${archive.volume_number}`),
         createModeControl(),
-        iconButton({ icon: 'download', label: 'Salvar volume em Markdown', tip: `Salvar o Volume ${archive.volume_number} como arquivo Markdown (.md)`, align: 'end', onClick: () => openVolumeExport(archive!) }),
+        createVolumeExportControl(archive!, { align: 'end' }),
       ),
       volumeScroll,
       bar.el,

@@ -9,6 +9,8 @@ export interface Session {
   model: string | null;
   /** Narração automática das páginas novas (prosa e diálogo): true/false, ou null = usar o padrão global. */
   tts_auto: boolean | null;
+  /** Compartilhamento por permalink habilitado nesta crônica (irreversível depois de ligado). */
+  share_enabled: boolean;
   created_at: string;
   updated_at: string;
 }

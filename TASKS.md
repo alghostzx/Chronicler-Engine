@@ -6,7 +6,7 @@
 
 ## Resumo do projeto
 
-**Chronicler Engine**: app web local de escrita/RPG narrativo. O jogador escreve instruções; o Gemini é o **Narrador** e responde em prosa, uma **página** por instrução, num *Tome*. Fastify + `better-sqlite3` no servidor; TypeScript puro + Tailwind 3 no cliente (bundle esbuild em `public/assets/`, ignorado pelo git); SQLite como único armazenamento (inclusive áudio). Interface em pt-BR. Repositório público (`github.com/alghostzx/Chronicler-Engine`, MIT), 100% gerado por IA; cada *push* em `main` reconstrói a imagem do GHCR. Schema atual: **v9**. Node ≥ 22.
+**Chronicler Engine**: app web local de escrita/RPG narrativo. O jogador escreve instruções; o Gemini é o **Narrador** e responde em prosa, uma **página** por instrução, num *Tome*. Fastify + `better-sqlite3` no servidor; TypeScript puro + Tailwind 3 no cliente (bundle esbuild em `public/assets/`, ignorado pelo git); SQLite como único armazenamento (inclusive áudio). Interface em pt-BR. Repositório público (`github.com/alghostzx/Chronicler-Engine`, MIT), 100% gerado por IA; cada *push* em `main` reconstrói a imagem do GHCR. Schema atual: **v10**. Node ≥ 22.
 
 ## Mapa de documentação (fonte da verdade)
 
@@ -110,6 +110,7 @@ Nenhuma fase está em andamento. O que resta é, em geral, **validação que só
 | 35 | **Separação entre *Gerar cérebro com IA* e *Editar cérebro com IA***: nova rota `POST /api/dialogue/:id/participants/edit-brain` (`buildNpcBrainEditRequest`) e botão **Editar cérebro com IA** no modal do personagem para alterar o cérebro existente preservando identidade, voz, segredos e edições manuais, aplicando o histórico da conversa até agora e a nova direção autoral — separado de **Gerar cérebro com IA**, que cria um cérebro novo do zero | [Modo Diálogo](docs/modo-dialogo.md#o-npc-e-o-sigilo), [Prompts LLM](docs/prompts-e-chamadas-llm.md) |
 | 36 | **Tema Aventura (Guilda)**: tema `aventura` (claro e escuro) em esmeralda/petróleo + dourado com fundo pedra clara (`#e6e3da`) / Srcery escuro (`#12110f`) e fontes locais OFL `Philosopher` (display) e `Literata` (leitura, alta legibilidade) empacotadas por `npm run fonts` | [Interface](docs/interface.md#temas-e-modo-claroescuro) |
 | 37 | **Cores por personagem e bloco destacado do jogador no bate-papo**: paleta sequencial de 6 cores por tema (`--speaker-1` exclusiva do jogador + `--speaker-2`..`--speaker-6` para NPCs, com paleta Srcery no tema Aventura e equivalentes nos demais 4 temas, validados por WCAG ≥ 4,5:1), aplicada no `Nome:` das falas, na barra lateral das `{ações}` e em ponto indicador nos chips `🧠 Nome`; falas do jogador passam a usar texto normal (`text-ink`) dentro de um bloco de turno com fundo sutilmente destacado (`--dialogue-player-bg`) | [Modo Diálogo](docs/modo-dialogo.md) |
+| 38 | **UUIDv7 global, permalinks públicos (`/share/`), capas PNG temáticas e exportação EPUB por volume (schema v10)**: todos os IDs novos e existentes (migrados retroativamente com `created_at` e `foreign_key_check`) passam a usar UUIDv7; compartilhamento irreversível por crônica (`sessions.share_enabled` + `POST /api/sessions/:id/share/enable`) na nova aba unificada **Opções da Crônica** (Modelo + Voz + Compartilhamento); permalinks HTML semânticos em `/share/p/:id` (funcionam inclusive após compactação) com capas PNG `800×1200` temáticas em `/share/cover/p/:id.png` cacheadas em `share_covers` e re-geradas ao mudar o tema; exportação **EPUB 3** por volume (páginas como capítulos, sem sinopse, com capa) combinada com Markdown em botão de download + dropdown de formato (padrão `EPUB`) | [API](docs/api.md#compartilhamento-público-permalinks), [Modelo de dados](docs/modelo-de-dados.md#histórico-de-versões) |
 
 As fases de funcionalidades seguiram o ritmo: rascunho aprovado pelo autor → ramo `feature/...` → commits parciais → testes + verificação visual → *merge* `--no-ff` → *push* só com aval (bugfixes e pequenos patches podem ir direto em `main`).
 
@@ -126,4 +127,4 @@ npm run check:audio         # voz e reprodução contínua
 npm run check:inicio        # tela inicial e Opções, 320–1920 px
 ```
 
-Estado da suíte ao fim da Fase 37: **432 testes** (29 arquivos) passando; `check:audio`, `check:paginas` e `check:mobile` sem problemas.
+Estado da suíte ao fim da Fase 38: **437 testes** (30 arquivos) passando; `check:audio`, `check:paginas` e `check:mobile` sem problemas.

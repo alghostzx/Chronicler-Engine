@@ -1,6 +1,8 @@
 import type { FastifyInstance } from 'fastify';
 import { HttpError, type AppContext } from '../context.js';
 import { buildVolumeMarkdown, contentDisposition, volumeTitle } from '../export.js';
+import { getOrRenderCover } from '../share/cover.js';
+import { buildVolumeEpub } from '../share/epub.js';
 import { idParams, requireSession } from './common.js';
 
 /**
@@ -63,17 +65,44 @@ export function registerArchiveRoutes(app: FastifyInstance, ctx: AppContext): vo
     },
   );
 
-  // Exporta um volume como Markdown: título, sinopse (opcional) e as páginas separadas por `---`.
-  app.get<{ Params: { id: string }; Querystring: { include_summary?: boolean } }>(
+  // Exporta um volume como Markdown (`format=md`, padrão) ou EPUB 3 (`format=epub`, sem sinopse, com capa e páginas como capítulos).
+  app.get<{ Params: { id: string }; Querystring: { include_summary?: boolean; format?: 'md' | 'epub' } }>(
     '/api/archives/:id/export',
     {
       schema: {
         params: idParams,
-        querystring: { type: 'object', properties: { include_summary: { type: 'boolean' } } },
+        querystring: {
+          type: 'object',
+          properties: {
+            include_summary: { type: 'boolean' },
+            format: { type: 'string', enum: ['md', 'epub'] },
+          },
+        },
       },
     },
     async (req, reply) => {
       const { archive, session, pages } = requireArchive(req.params.id);
+      const baseName = volumeTitle(session.title, archive.volume_number);
+      if (req.query.format === 'epub') {
+        const sublabel =
+          archive.covered_page_start_index === archive.covered_page_end_index
+            ? `Página ${archive.covered_page_start_index}`
+            : `Páginas ${archive.covered_page_start_index} a ${archive.covered_page_end_index}`;
+        const coverPng = getOrRenderCover(repos.shareCovers, {
+          cacheKey: `v:${archive.id}`,
+          sessionId: session.id,
+          theme: session.active_theme,
+          title: session.title,
+          label: `Volume ${archive.volume_number}`,
+          sublabel,
+        });
+        const epub = buildVolumeEpub({ session, archive, pages, coverPng });
+        return reply
+          .header('Content-Type', 'application/epub+zip')
+          .header('Content-Disposition', contentDisposition(baseName, 'epub'))
+          .header('Cache-Control', 'no-store')
+          .send(epub);
+      }
       const markdown = buildVolumeMarkdown({
         session,
         archive,
@@ -83,7 +112,7 @@ export function registerArchiveRoutes(app: FastifyInstance, ctx: AppContext): vo
       });
       return reply
         .header('Content-Type', 'text/markdown; charset=utf-8')
-        .header('Content-Disposition', contentDisposition(volumeTitle(session.title, archive.volume_number)))
+        .header('Content-Disposition', contentDisposition(baseName))
         .header('Cache-Control', 'no-store')
         .send(markdown);
     },
