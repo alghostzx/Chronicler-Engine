@@ -209,54 +209,54 @@
   --speaker-6: #c084fc;
 }
 
-/* --- Aventura (Mapa do Tesouro; paleta Srcery: marrom/areia, verde e amarelo-ouro) ------ */
+/* --- Aventura (Guilda; esmeralda/petróleo + dourado, bg-main pedra clara / Srcery escuro) --- */
 .theme-aventura.mode-light {
-  --bg-main: #efe3c8; /* pergaminho areia */
-  --bg-panel: #e2d1ae; /* marrom-areia quente */
-  --text-main: #2a2118; /* tinta marrom-café */
-  --text-muted: #5e4e3c; /* sépia legível */
-  --text-strong: #7a5300; /* amarelo-ouro envelhecido (Srcery yellow adaptado ao claro) */
-  --font-reading: 'Alegreya', Georgia, serif;
-  --font-display: 'IM Fell English', 'Alegreya', serif;
-  --accent: #387a38; /* verde-selva (Srcery green adaptado ao claro) */
-  --border: #bda77c; /* traço de mapa */
-  --hp-ok: #428541; /* verde Srcery */
-  --hp-warn: #c78300; /* ouro Srcery */
-  --hp-low: #c92a23; /* vermelho "X do tesouro" */
-  --page-bg: #faf3e0; /* folha do mapa */
-  --page-border: #ad9668;
-  --page-shadow: 0 1px 2px rgb(42 33 24 / 0.08), 0 6px 16px rgb(42 33 24 / 0.1);
-  --dialogue-player-bg: #f2e7ce; /* mais claro que --bg-panel */
-  --speaker-1: #1c5387; /* Srcery blue adaptado ao claro */
-  --speaker-2: #7a4b00; /* Srcery yellow/ouro adaptado ao claro */
-  --speaker-3: #2a632a; /* Srcery green adaptado ao claro */
-  --speaker-4: #993b00; /* Srcery orange adaptado ao claro */
-  --speaker-5: #8f1b47; /* Srcery magenta adaptado ao claro */
-  --speaker-6: #066166; /* Srcery cyan adaptado ao claro */
+  --bg-main: #e6e3da; /* pedra / linho claro */
+  --bg-panel: #d6eae5; /* verde-água suave */
+  --text-main: #12292d; /* petróleo escuro */
+  --text-muted: #45656a; /* ardósia */
+  --text-strong: #925400; /* ouro envelhecido */
+  --font-reading: 'Literata', Georgia, serif;
+  --font-display: 'Philosopher', 'Literata', serif;
+  --accent: #15803d; /* esmeralda */
+  --border: #9ec4bc; /* divisória menta-ardósia */
+  --hp-ok: #16a34a;
+  --hp-warn: #c78300;
+  --hp-low: #dc2626;
+  --page-bg: #f8fcfb; /* folha fresca */
+  --page-border: #96b0a9;
+  --page-shadow: 0 1px 2px rgb(18 41 45 / 0.07), 0 6px 16px rgb(18 41 45 / 0.08);
+  --dialogue-player-bg: #e9f5f2;
+  --speaker-1: #0369a1; /* azul-céu escuro */
+  --speaker-2: #8a4b00; /* dourado escuro */
+  --speaker-3: #116932; /* esmeralda escuro */
+  --speaker-4: #b51038; /* rubi */
+  --speaker-5: #7e22ce; /* lilás-nen escuro */
+  --speaker-6: #0c635c; /* turquesa escuro */
 }
 .theme-aventura.mode-dark {
-  --bg-main: #1c1b19; /* Srcery black */
-  --bg-panel: #26231e; /* madeira escura */
-  --text-main: #fce8c3; /* Srcery bright white */
-  --text-muted: #baa67f; /* Srcery white (areia) */
-  --text-strong: #fbb829; /* Srcery yellow (ouro) */
-  --font-reading: 'Alegreya', Georgia, serif;
-  --font-display: 'IM Fell English', 'Alegreya', serif;
-  --accent: #98bc37; /* Srcery bright green */
-  --border: #524739; /* marrom-avelã */
-  --hp-ok: #98bc37; /* Srcery bright green */
-  --hp-warn: #fbb829; /* Srcery yellow */
-  --hp-low: #f75341; /* Srcery bright red */
-  --page-bg: #24201b; /* folha à luz de lampião */
-  --page-border: #635644;
+  --bg-main: #12110f; /* marrom Srcery escuro */
+  --bg-panel: #142629; /* petróleo escuro */
+  --text-main: #edf6f4; /* branco-marfim fresco */
+  --text-muted: #98bbb6; /* verde-névoa */
+  --text-strong: #fbbf24; /* dourado Estrela de Caçador */
+  --font-reading: 'Literata', Georgia, serif;
+  --font-display: 'Philosopher', 'Literata', serif;
+  --accent: #2ecc71; /* esmeralda vibrante */
+  --border: #28464b; /* ardósia-floresta */
+  --hp-ok: #2ecc71;
+  --hp-warn: #fbbf24;
+  --hp-low: #f87171;
+  --page-bg: #182d31; /* folha verde-ardósia */
+  --page-border: #2f5459;
   --page-shadow: 0 1px 2px rgb(0 0 0 / 0.5), 0 8px 20px rgb(0 0 0 / 0.35);
-  --dialogue-player-bg: #322e27; /* mais claro que --bg-panel */
-  --speaker-1: #68a8e4; /* Srcery bright blue */
-  --speaker-2: #fbb829; /* Srcery yellow */
-  --speaker-3: #98bc37; /* Srcery bright green */
-  --speaker-4: #ff8700; /* Srcery bright orange */
-  --speaker-5: #ff5c8f; /* Srcery bright magenta */
-  --speaker-6: #2be4d0; /* Srcery bright cyan */
+  --dialogue-player-bg: #1e3539;
+  --speaker-1: #38bdf8; /* azul-céu */
+  --speaker-2: #fbbf24; /* dourado */
+  --speaker-3: #4ade80; /* esmeralda */
+  --speaker-4: #fb7185; /* coral/rubi */
+  --speaker-5: #c084fc; /* lilás-nen */
+  --speaker-6: #fb923c; /* laranja */
 }
 
 /* --- Srcery (tela inicial e Opções; escuro fixo, https://srcery.sh) ------------------------- */

@@ -11,8 +11,8 @@ const FONTS = [
   { pkg: 'special-elite', family: 'Special Elite', variants: [[400, 'normal']] },
   { pkg: 'inter', family: 'Inter', variants: [[400, 'normal'], [600, 'normal']] },
   { pkg: 'lora', family: 'Lora', variants: [[400, 'normal'], [400, 'italic'], [700, 'normal']] },
-  { pkg: 'im-fell-english', family: 'IM Fell English', variants: [[400, 'normal'], [400, 'italic']] },
-  { pkg: 'alegreya', family: 'Alegreya', variants: [[400, 'normal'], [400, 'italic'], [700, 'normal']] },
+  { pkg: 'philosopher', family: 'Philosopher', variants: [[400, 'normal'], [700, 'normal']] },
+  { pkg: 'literata', family: 'Literata', variants: [[400, 'normal'], [400, 'italic'], [700, 'normal']] },
 ];
 
 const outDir = 'public/fonts';

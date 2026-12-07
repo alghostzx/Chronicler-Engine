@@ -7,7 +7,7 @@ export type ThemeId = 'medieval' | 'cyberpunk' | 'pos-apocaliptico' | 'contempor
 
 export const THEMES: { id: ThemeId; label: string }[] = [
   { id: 'medieval', label: 'Medieval (Pergaminho)' },
-  { id: 'aventura', label: 'Aventura (Mapa do Tesouro)' },
+  { id: 'aventura', label: 'Aventura (Guilda)' },
   { id: 'cyberpunk', label: 'Cyberpunk (Neon)' },
   { id: 'pos-apocaliptico', label: 'Pós-apocalíptico (Ferrugem)' },
   { id: 'contemporaneo', label: 'Contemporâneo (Minimalista)' },

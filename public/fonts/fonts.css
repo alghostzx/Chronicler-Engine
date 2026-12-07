@@ -91,37 +91,37 @@
   src: url('/fonts/lora-latin-700-normal.woff2') format('woff2');
 }
 @font-face {
-  font-family: 'IM Fell English';
+  font-family: 'Philosopher';
   font-style: normal;
   font-weight: 400;
   font-display: swap;
-  src: url('/fonts/im-fell-english-latin-400-normal.woff2') format('woff2');
+  src: url('/fonts/philosopher-latin-400-normal.woff2') format('woff2');
 }
 @font-face {
-  font-family: 'IM Fell English';
-  font-style: italic;
-  font-weight: 400;
-  font-display: swap;
-  src: url('/fonts/im-fell-english-latin-400-italic.woff2') format('woff2');
-}
-@font-face {
-  font-family: 'Alegreya';
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-  src: url('/fonts/alegreya-latin-400-normal.woff2') format('woff2');
-}
-@font-face {
-  font-family: 'Alegreya';
-  font-style: italic;
-  font-weight: 400;
-  font-display: swap;
-  src: url('/fonts/alegreya-latin-400-italic.woff2') format('woff2');
-}
-@font-face {
-  font-family: 'Alegreya';
+  font-family: 'Philosopher';
   font-style: normal;
   font-weight: 700;
   font-display: swap;
-  src: url('/fonts/alegreya-latin-700-normal.woff2') format('woff2');
+  src: url('/fonts/philosopher-latin-700-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Literata';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/literata-latin-400-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Literata';
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/literata-latin-400-italic.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Literata';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('/fonts/literata-latin-700-normal.woff2') format('woff2');
 }
