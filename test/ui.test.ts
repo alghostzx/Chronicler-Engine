@@ -523,7 +523,8 @@ describe('UI — sessão', () => {
     expect((readOnlyActions[1] as HTMLButtonElement).disabled).toBe(false);
     expect((readOnlyActions[3] as HTMLButtonElement).disabled).toBe(true); // última página do volume
     expect(document.querySelector('textarea')).toBeNull();
-    expect(byLabel('Salvar volume em Markdown')).not.toBeNull();
+    expect(byLabel('Exportar Volume 1 em EPUB')).not.toBeNull();
+    expect((byLabel('Formato de exportação do Volume 1') as HTMLSelectElement).value).toBe('epub');
     expect(document.querySelector('a[aria-label="Voltar ao Tome"]')!.getAttribute('href')).toMatch(/^#\/s\//);
     expect(document.documentElement.classList.contains('theme-cyberpunk')).toBe(true);
 
@@ -644,21 +645,41 @@ describe('UI — sessão', () => {
     expect(activeMd).toContain('Terceiro capítulo.');
     expect(activeMd).not.toContain('Primeiro capítulo.');
 
-    // Volume pela gaveta, sem a sinopse.
+    // Volume pela gaveta: padrão EPUB (download direto) e troca no dropdown para Markdown (sem a sinopse).
     click(byLabel('Contexto da sessão')!);
     click(await waitFor(() => byLabel('Crônica'), 'aba Crônica'));
-    click(await waitFor(() => byLabel('Salvar Volume 1 em Markdown'), 'ícone de salvar volume'));
+    const fmtSelect = (await waitFor(() => byLabel('Formato de exportação do Volume 1'), 'seletor de formato')) as HTMLSelectElement;
+    expect(fmtSelect.value).toBe('epub');
+    click(byLabel('Exportar Volume 1 em EPUB')!);
+    await waitFor(() => downloads.length === 3, 'download EPUB do volume');
+    expect(downloads[2]).toBe('Teste — Volume 1.epub');
+
+    fmtSelect.value = 'md';
+    fmtSelect.dispatchEvent(new Event('change'));
+    click(await waitFor(() => byLabel('Salvar Volume 1 em Markdown'), 'ícone de salvar volume em Markdown'));
     const box = await waitFor(() => document.querySelector<HTMLInputElement>('#export-summary'), 'checkbox da sinopse');
     expect(box.checked).toBe(true); // sinopse incluída por padrão
     box.checked = false;
     click(button('Baixar arquivo .md')!);
-    await waitFor(() => downloads.length === 3, 'download do volume');
-    expect(downloads[2]).toBe('Teste — Volume 1.md');
-    const volumeMd = await readBlob(blobs[2]!);
+    await waitFor(() => downloads.length === 4, 'download Markdown do volume');
+    expect(downloads[3]).toBe('Teste — Volume 1.md');
+    const volumeMd = await readBlob(blobs[3]!);
     expect(volumeMd).toContain('# Teste — Volume 1');
     expect(volumeMd).toContain('Primeiro capítulo.');
     expect(volumeMd).not.toContain('Sinopse');
     clickSpy.mockRestore();
+
+    // Aba unificada "Opções da Crônica": reúne Modelo, Voz e Compartilhamento; ativar libera o botão de permalink
+    expect(byLabel('Copiar permalink da página')).toBeNull();
+    click(await waitFor(() => byLabel('Opções da Crônica'), 'aba Opções da Crônica'));
+    await waitFor(() => byLabel('Ativar compartilhamento por permalink'), 'seção de compartilhamento');
+    expect(byLabel('Modelo da sessão')).not.toBeNull();
+    expect(byLabel('Narração automática desta sessão')).not.toBeNull();
+    click(byLabel('Ativar compartilhamento por permalink')!);
+    click(await waitFor(() => button('Ativar permanentemente'), 'confirmar ativação irreversível'));
+    await waitFor(() => !!document.querySelector('[data-share-section="enabled"]'), 'compartilhamento ativado');
+    expect(byLabel('Ativar compartilhamento por permalink')).toBeNull();
+    expect(byLabel('Copiar permalink da página')).not.toBeNull();
   });
 
   it('alterna entre modo claro e escuro mantendo o tema da sessão', async () => {
@@ -691,9 +712,9 @@ describe('UI — sessão', () => {
     expect(header.querySelector('select')).toBeNull();
     expect(byLabel('Tema visual')!.getAttribute('data-tip')).toBe('Tema visual: Cyberpunk (Neon)');
 
-    // As 6 abas da gaveta também usam só ícones SVG distintos, com aria-label e tooltip, começando por Índice.
+    // As 5 abas da gaveta também usam só ícones SVG distintos, com aria-label e tooltip, começando por Índice.
     const tabs = Array.from(document.querySelectorAll<HTMLElement>('aside [role="tab"]'));
-    expect(tabs.map((t) => t.getAttribute('aria-label'))).toEqual(['Índice', 'Mundo', 'Regras', 'Modelo', 'Voz', 'Crônica']);
+    expect(tabs.map((t) => t.getAttribute('aria-label'))).toEqual(['Índice', 'Mundo', 'Regras', 'Crônica', 'Opções da Crônica']);
     expect(tabs[0]!.getAttribute('aria-selected')).toBe('true');
     for (const t of tabs) {
       expect(t.textContent).toBe('');
@@ -701,7 +722,7 @@ describe('UI — sessão', () => {
       expect(t.getAttribute('data-tip')).toBe(t.getAttribute('aria-label'));
       expect(t.classList.contains('tip')).toBe(true);
     }
-    expect(new Set(tabs.map((t) => t.querySelector('svg')!.innerHTML)).size).toBe(6);
+    expect(new Set(tabs.map((t) => t.querySelector('svg')!.innerHTML)).size).toBe(5);
   });
 
   it('índice de páginas: pula para o topo da página no Tome, mostra selo de diálogo e alterna páginas arquivadas em volumes', async () => {

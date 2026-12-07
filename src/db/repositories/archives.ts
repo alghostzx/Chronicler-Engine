@@ -1,6 +1,6 @@
-import { randomUUID } from 'node:crypto';
 import type { Db } from '../connection.js';
 import type { ChronicleArchive } from '../types.js';
+import { uuidv7 } from '../uuidv7.js';
 
 export class ArchivesRepository {
   constructor(private readonly db: Db) {}
@@ -10,7 +10,7 @@ export class ArchivesRepository {
     sessionId: string,
     input: { summary_text: string; covered_page_start_index: number; covered_page_end_index: number },
   ): ChronicleArchive {
-    const id = randomUUID();
+    const id = uuidv7();
     const row = this.db
       .prepare('SELECT COALESCE(MAX(volume_number), 0) AS max FROM chronicle_archives WHERE session_id = ?')
       .get(sessionId) as { max: number };

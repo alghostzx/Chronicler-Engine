@@ -180,8 +180,10 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
       });
     },
     onSessionSaved: (s) => {
+      const shareChanged = detail.session.share_enabled !== s.share_enabled;
       detail = { ...detail, session: s };
       titleEl.textContent = s.title;
+      if (shareChanged) renderTome(false);
       void refreshTokens(); // evento: contexto salvo → recalcula o HP
     },
     onClose: () => {
@@ -427,6 +429,7 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
       replacing: dlg?.dialogue.redo_page_id === b.id,
       onBranch: () => void branchFrom(b, laterCount),
       onPlayFromHere: () => void playFromHere(b),
+      shareEnabled: session().share_enabled,
     });
   }
 

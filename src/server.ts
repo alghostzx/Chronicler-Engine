@@ -21,6 +21,7 @@ import { TurnRunner } from './routes/turnRunner.js';
 import { registerNarrativeRoutes } from './routes/narrative.js';
 import { registerSessionRoutes } from './routes/sessions.js';
 import { registerSettingsRoutes } from './routes/settings.js';
+import { registerShareRoutes } from './routes/share.js';
 import { registerTokenRoutes } from './routes/tokens.js';
 import { AudioService, type AudioServiceOptions } from './tts/service.js';
 
@@ -92,6 +93,7 @@ export async function buildApp(config: AppConfig, opts: BuildAppOptions = {}): P
   registerArchiveRoutes(app, ctx);
   registerAudioRoutes(app, ctx);
   registerTokenRoutes(app, ctx);
+  registerShareRoutes(app, ctx);
 
   if (fs.existsSync(config.publicDir)) {
     await app.register(fastifyStatic, {

@@ -1,6 +1,6 @@
-import { randomUUID } from 'node:crypto';
 import type { Db } from '../connection.js';
 import type { Session } from '../types.js';
+import { uuidv7 } from '../uuidv7.js';
 
 export interface CreateSessionInput {
   title: string;
@@ -26,13 +26,17 @@ const UPDATABLE: (keyof UpdateSessionInput)[] = [
   'tts_auto',
 ];
 
-type SessionRow = Omit<Session, 'tts_auto'> & { tts_auto: number | null };
+type SessionRow = Omit<Session, 'tts_auto' | 'share_enabled'> & {
+  tts_auto: number | null;
+  share_enabled: number;
+};
 
 const toFlag = (value: number | null | undefined): boolean | null => (value === null || value === undefined ? null : value !== 0);
 
 const toSession = (row: SessionRow): Session => ({
   ...row,
   tts_auto: toFlag(row.tts_auto),
+  share_enabled: row.share_enabled === 1,
 });
 
 const toColumn = (value: unknown): string | number | null => {
@@ -44,7 +48,7 @@ export class SessionsRepository {
   constructor(private readonly db: Db) {}
 
   create(input: CreateSessionInput): Session {
-    const id = randomUUID();
+    const id = uuidv7();
     this.db
       .prepare(
         `INSERT INTO sessions (id, title, system_rules, world_context, active_theme, token_limit, model, tts_auto)
@@ -82,6 +86,14 @@ export class SessionsRepository {
         .prepare(`UPDATE sessions SET ${sets}, updated_at = CURRENT_TIMESTAMP WHERE id = ?`)
         .run(...keys.map((k) => toColumn(patch[k])), id);
     }
+    return this.get(id);
+  }
+
+  /** Ativa o compartilhamento por permalink de forma irreversível (nunca desliga para não quebrar links). */
+  enableShare(id: string): Session | undefined {
+    this.db
+      .prepare('UPDATE sessions SET share_enabled = 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
+      .run(id);
     return this.get(id);
   }
 

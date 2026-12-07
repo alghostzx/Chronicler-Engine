@@ -26,6 +26,7 @@ Eventos SSE e o ciclo de geração: [Arquitetura](arquitetura.md#ciclo-de-uma-ge
 | `POST /api/sessions` | Cria (`201 { session }`). `title` obrigatório; `system_rules`, `world_context`, `active_theme`, `token_limit` (1.000–10.000.000), `model`, `tts_auto` opcionais |
 | `GET /api/sessions/:id` | `{ session, pages, archives, archived_pages, active_dialogue }`: páginas ativas já com `audio` (só metadados) e o diálogo ativo (com `participants` e seus cérebros) |
 | `PUT /api/sessions/:id/context` | Atualiza os mesmos campos de `POST` (ao menos um) |
+| `POST /api/sessions/:id/share/enable` | Ativa irreversivelmente o compartilhamento por permalink (`share_enabled = true`) nesta crônica |
 | `DELETE /api/sessions/:id` | Exclui (cascata) e cancela os jobs de áudio |
 | `GET /api/sessions/:id/export` | Markdown da crônica: `?scope=all\|active\|archived` e `?include_context=true` ([Narrador](narrador.md#exportação-em-markdown)) |
 | `GET /api/sessions/:id/token-count` | `{ tokens_used, token_limit, model, hp_percent, state }` ([HP](narrador.md#hp-do-narrador)) |
@@ -67,7 +68,16 @@ Detalhes: [Modo Diálogo](modo-dialogo.md).
 | `POST /api/sessions/:id/compact/commit` | `{ summary_text, covered_page_start_index, covered_page_end_index }`: cria o volume e arquiva as páginas numa transação; em seguida descarta os trechos WAV em cache das páginas arquivadas |
 | `GET /api/archives/:id/pages` | `{ archive, pages }`: as páginas de um volume, sob demanda |
 | `POST /api/archives/:id/audio/batch` | `{ from_page_id }`: agenda, em ordem, o áudio das páginas do volume dali até a última do volume que ainda não têm áudio válido nem job; `{ started, pages }` |
-| `GET /api/archives/:id/export` | Markdown de um volume (`?include_summary=false` omite a sinopse) |
+| `GET /api/archives/:id/export` | Exporta um volume em Markdown (`?format=md&include_summary=true\|false`, padrão) ou em **EPUB 3** (`?format=epub`, com capa temática e cada página como capítulo, sem sinopse) |
+
+## Compartilhamento público (permalinks)
+
+Rotas sob `/share/` (projetadas para *bypass* isolado em proxies como Authelia; sem listagem, `X-Robots-Tag: noindex, nofollow`; respondem `404` se a crônica não tiver `share_enabled = true`):
+
+| Rota | Descrição |
+| --- | --- |
+| `GET /share/p/:id` | HTML semântico limpo da página (funciona inclusive após compactação em volume), com Open Graph (`og:image`, `og:title`), Twitter Card e JSON-LD `Article` para importação em leitores como o ElevenReader |
+| `GET /share/cover/p/:id.png` | Capa PNG (`800×1200`) gerada na paleta escura do tema da crônica (título, número da página e selo de diálogo), cacheada em `share_covers` e re-gerada automaticamente se o tema/título mudar |
 
 ## Narração por voz
 

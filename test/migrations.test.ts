@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { openDatabase } from '../src/db/connection.js';
 import { SCHEMA_VERSION } from '../src/db/schema.js';
 import { MIGRATIONS, MIN_MIGRATABLE_VERSION } from '../src/db/migrations.js';
+import { isLegacyUuidV4, isUuidV7 } from '../src/db/uuidv7.js';
 import { SCHEMA_V3_SQL } from './fixtures/schemaV3.js';
 
 /** Cria um banco em arquivo no schema v3 (como o de um usuário que ainda não atualizou) com dados. */
@@ -52,7 +53,7 @@ describe('migrações do banco', () => {
     const fresh = openDatabase(':memory:');
     expect(migrated.pragma('user_version', { simple: true })).toBe(SCHEMA_VERSION);
     expect(schemaObjects(migrated)).toEqual(schemaObjects(fresh));
-    for (const table of ['sessions', 'narrative_pages', 'dialogue_sessions', 'dialogue_participants', 'dialogue_messages', 'page_audio', 'page_audio_chunks', 'chronicle_archives', 'app_settings']) {
+    for (const table of ['sessions', 'narrative_pages', 'dialogue_sessions', 'dialogue_participants', 'dialogue_messages', 'page_audio', 'page_audio_chunks', 'chronicle_archives', 'share_covers', 'app_settings']) {
       expect(columns(migrated, table), table).toEqual(columns(fresh, table));
     }
     // as chaves estrangeiras com cascata das colunas novas também valem no banco migrado
@@ -232,6 +233,111 @@ describe('migrações do banco', () => {
       pending_pass_turn: 0,
     });
     expect(fs.existsSync(`${file}.v8.bak`)).toBe(true);
+    db.close();
+  });
+
+  it('v9 → v10: migra todos os UUIDv4 para UUIDv7 preservando FKs (áudio, chunks, diálogos, participantes, mensagens) e cria share_enabled + share_covers', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'chronicler-mig-'));
+    const file = path.join(dir, 'chronicler.db');
+    const raw = new Database(file);
+    raw.pragma('foreign_keys = ON');
+    raw.exec(SCHEMA_V3_SQL);
+    for (const m of MIGRATIONS.filter((x) => x.version <= 9)) m.up(raw);
+    raw.pragma('user_version = 9');
+
+    const sOld = '11111111-1111-4111-8111-111111111111';
+    const p1Old = '22222222-2222-4222-8222-222222222221';
+    const p2Old = '22222222-2222-4222-8222-222222222222';
+    const aOld = '33333333-3333-4333-8333-333333333333';
+    const dDoneOld = '44444444-4444-4444-8444-444444444441';
+    const dLiveOld = '44444444-4444-4444-8444-444444444442';
+    const part1Old = `${dDoneOld}-p1`; // padrão legado da migração v8
+    const part2Old = '55555555-5555-4555-8555-555555555552';
+    const msgOld = '66666666-6666-4666-8666-666666666666';
+
+    raw.exec(`
+      INSERT INTO sessions (id, title, system_rules, world_context, created_at) VALUES
+        ('${sOld}', 'Crônica V9', 'r', 'w', '2026-05-01 10:00:00');
+      INSERT INTO narrative_pages (id, session_id, order_index, player_instruction, generated_text, is_archived, kind, npc_name, created_at) VALUES
+        ('${p1Old}', '${sOld}', 1, 'i1', 'Prosa 1', 1, 'narrative', NULL, '2026-05-01 10:01:00'),
+        ('${p2Old}', '${sOld}', 2, 'i2', 'Prosa diálogo', 0, 'dialogue', 'Elena', '2026-05-01 10:02:00');
+      INSERT INTO page_audio (page_id, text_sha256, voice, model, style, duration_ms, bytes, audio) VALUES
+        ('${p1Old}', 'h1', 'Algenib', 'gemini-3.8-flash-tts', 's', 1200, 3, x'010203');
+      INSERT INTO page_audio_chunks (page_id, chunk_index, chunk_sha256, voice, model, style, duration_ms, audio) VALUES
+        ('${p1Old}', 0, 'c1', 'Algenib', 'gemini-3.8-flash-tts', 's', 1200, x'040506');
+      INSERT INTO chronicle_archives (id, session_id, volume_number, summary_text, covered_page_start_index, covered_page_end_index, created_at) VALUES
+        ('${aOld}', '${sOld}', 1, 'Sinopse V1', 1, 1, '2026-05-01 10:05:00');
+      INSERT INTO dialogue_sessions (id, session_id, npc_name, dynamic_system_prompt, status, page_id, redo_page_id, pending_participant_id, created_at) VALUES
+        ('${dDoneOld}', '${sOld}', 'Elena', 'P1', 'concluded', '${p2Old}', NULL, NULL, '2026-05-01 10:01:30'),
+        ('${dLiveOld}', '${sOld}', 'Guarda', 'P2', 'active', NULL, '${p2Old}', '${part2Old}', '2026-05-01 10:10:00');
+      INSERT INTO dialogue_participants (id, dialogue_session_id, order_index, npc_name, dynamic_system_prompt, created_at) VALUES
+        ('${part1Old}', '${dDoneOld}', 1, 'Elena', 'P1', '2026-05-01 10:01:30'),
+        ('${part2Old}', '${dLiveOld}', 1, 'Guarda', 'P2', '2026-05-01 10:10:00');
+      INSERT INTO dialogue_messages (id, dialogue_session_id, sender, content, speaker_name, created_at) VALUES
+        ('${msgOld}', '${dLiveOld}', 'player', 'Olá guarda', NULL, '2026-05-01 10:11:00');
+    `);
+    raw.close();
+
+    const db = openDatabase(file);
+    expect(db.pragma('user_version', { simple: true })).toBe(SCHEMA_VERSION);
+    expect(db.pragma('foreign_key_check')).toEqual([]);
+    expect(fs.existsSync(`${file}.v9.bak`)).toBe(true);
+
+    // Todos os IDs migrados agora são UUIDv7 (nenhum UUIDv4 restante)
+    const session = db.prepare('SELECT id, title, share_enabled FROM sessions').get() as { id: string; title: string; share_enabled: number };
+    expect(isUuidV7(session.id)).toBe(true);
+    expect(isLegacyUuidV4(session.id)).toBe(false);
+    expect(session.share_enabled).toBe(0);
+
+    const pages = db.prepare('SELECT id, session_id, order_index FROM narrative_pages ORDER BY order_index').all() as {
+      id: string;
+      session_id: string;
+      order_index: number;
+    }[];
+    expect(pages).toHaveLength(2);
+    expect(pages.every((p) => isUuidV7(p.id) && p.session_id === session.id)).toBe(true);
+    expect(pages[0]!.id < pages[1]!.id).toBe(true); // ordem cronológica do UUIDv7
+
+    // Áudio e chunks continuam ligados à Página 1
+    expect(db.prepare('SELECT page_id, bytes FROM page_audio').get()).toEqual({ page_id: pages[0]!.id, bytes: 3 });
+    expect(db.prepare('SELECT page_id, chunk_index FROM page_audio_chunks').get()).toEqual({ page_id: pages[0]!.id, chunk_index: 0 });
+
+    // Archive ligado à sessão
+    const archive = db.prepare('SELECT id, session_id FROM chronicle_archives').get() as { id: string; session_id: string };
+    expect(isUuidV7(archive.id)).toBe(true);
+    expect(archive.session_id).toBe(session.id);
+
+    // Diálogos, participantes (inclusive o legado `-p1`) e pending_participant_id preservam todos os vínculos
+    const dDone = db.prepare("SELECT id, page_id FROM dialogue_sessions WHERE status = 'concluded'").get() as { id: string; page_id: string };
+    const dLive = db.prepare("SELECT id, redo_page_id, pending_participant_id FROM dialogue_sessions WHERE status = 'active'").get() as {
+      id: string;
+      redo_page_id: string;
+      pending_participant_id: string;
+    };
+    expect(isUuidV7(dDone.id)).toBe(true);
+    expect(dDone.page_id).toBe(pages[1]!.id);
+    expect(isUuidV7(dLive.id)).toBe(true);
+    expect(dLive.redo_page_id).toBe(pages[1]!.id);
+    expect(isUuidV7(dLive.pending_participant_id)).toBe(true);
+
+    const participants = db.prepare('SELECT id, dialogue_session_id, npc_name FROM dialogue_participants ORDER BY npc_name').all() as {
+      id: string;
+      dialogue_session_id: string;
+      npc_name: string;
+    }[];
+    expect(participants.every((p) => isUuidV7(p.id))).toBe(true);
+    expect(participants.find((p) => p.npc_name === 'Guarda')!.id).toBe(dLive.pending_participant_id);
+    expect(participants.find((p) => p.npc_name === 'Elena')!.dialogue_session_id).toBe(dDone.id);
+
+    const msg = db.prepare('SELECT id, dialogue_session_id, content FROM dialogue_messages').get() as {
+      id: string;
+      dialogue_session_id: string;
+      content: string;
+    };
+    expect(isUuidV7(msg.id)).toBe(true);
+    expect(msg.dialogue_session_id).toBe(dLive.id);
+    expect(msg.content).toBe('Olá guarda');
+
     db.close();
   });
 

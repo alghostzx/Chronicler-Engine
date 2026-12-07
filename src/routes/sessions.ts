@@ -122,6 +122,17 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: AppContext): vo
     },
   );
 
+  // Ativa o compartilhamento por permalink de forma irreversível (nunca desliga para não quebrar links).
+  app.post<{ Params: { id: string } }>(
+    '/api/sessions/:id/share/enable',
+    { schema: { params: idParams } },
+    async (req) => {
+      requireSession(req.params.id);
+      const session = repos.sessions.enableShare(req.params.id)!;
+      return { session };
+    },
+  );
+
   app.delete<{ Params: { id: string } }>('/api/sessions/:id', { schema: { params: idParams } }, async (req, reply) => {
     requireSession(req.params.id);
     ctx.audio.cancelMany(repos.pages.listAll(req.params.id).map((p) => p.id));
