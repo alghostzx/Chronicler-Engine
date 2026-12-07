@@ -4,6 +4,18 @@ on:
   push:
     branches: [ "main" ]
     tags: [ 'v*.*.*' ]
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
+      - 'LICENSE'
+      - '.gitignore'
+      - 'test/**'
+      - 'scripts/screenshots.ts'
+      - 'scripts/check-*.ts'
+      - 'scripts/chrome.ts'
+      - 'scripts/logo/**'
+      - 'scripts/make-*.ts'
+  workflow_dispatch:
 
 jobs:
   check:

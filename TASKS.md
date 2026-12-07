@@ -19,6 +19,7 @@
 | Schema, migrações, histórico de versões | [`docs/modelo-de-dados.md`](docs/modelo-de-dados.md) |
 | Rotas REST/SSE (**verificadas por `check:docs`**) | [`docs/api.md`](docs/api.md) |
 | Narração por voz e reprodução contínua | [`docs/narracao-por-voz.md`](docs/narracao-por-voz.md) |
+| Permalinks (`/share/`), capas PNG, Authelia, EPUB e ElevenReader | [`docs/compartilhamento-e-elevenreader.md`](docs/compartilhamento-e-elevenreader.md) |
 | Interface, temas, cartão de página, celular | [`docs/interface.md`](docs/interface.md), [`docs/celular-pwa.md`](docs/celular-pwa.md) |
 | Instalação, segurança, backup, variáveis de ambiente | [`docs/instalacao-e-operacao.md`](docs/instalacao-e-operacao.md) |
 | Comandos, testes, verificações visuais, convenções | [`docs/desenvolvimento.md`](docs/desenvolvimento.md) |

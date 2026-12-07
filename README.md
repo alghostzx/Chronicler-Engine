@@ -18,9 +18,9 @@ Plataforma de escrita e RPG narrativo colaborativo: você conduz a história e o
 - **Modo Diálogo**: o Narrador abre uma conversa com um ou mais NPCs de persona isolada (com cérebro inspecionável/editável em tempo real); a conversa vira uma página em prosa, com as falas literais.
 - **HP do Narrador e compactação**: barra de contexto em tokens reais e sinopses revisáveis; as páginas antigas saem do contexto da IA, mas continuam legíveis e exportáveis.
 - **Narração por voz** (opcional): um narrador de voz grave lê as páginas em pt-BR, inclusive em **reprodução contínua**; o áudio fica guardado no SQLite.
-- **4 temas × claro/escuro** (8 combinações), fontes empacotadas, sem CDN.
+- **5 temas × claro/escuro** (10 combinações, incluindo *Aventura — Guilda*), fontes empacotadas, sem CDN.
 - **Feito para o celular**: a interface cabe na tela e é instalável como PWA.
-- **Salvar em Markdown**: a crônica inteira, só o Tome ou só os volumes; seus prompts nunca vão no arquivo.
+- **Exportação e compartilhamento**: salvar em **Markdown** ou **EPUB 3** (por volume, com capa temática e páginas como capítulos) e **permalinks públicos** (`/share/p/<id>`) com capa PNG para importar direto em leitores como o ElevenReader; seus prompts nunca vazam.
 
 <p align="center">
   <img src="docs/screenshots/03-tome-cyberpunk.png" alt="Tema Cyberpunk escuro, com a barra de HP" width="520">
@@ -55,6 +55,7 @@ Docker Compose, Podman, atualização, backup e solução de problemas: [Instala
 | [Guia de uso](docs/guia-de-uso.md) | Primeiro uso, Tome, diálogo, HP, volumes, exportação |
 | [Instalação e operação](docs/instalacao-e-operacao.md) | Docker, Podman, segurança, atualização, backup, variáveis, problemas |
 | [Narração por voz](docs/narracao-por-voz.md) | Ouvir, geração automática, reprodução contínua, como o áudio é feito |
+| [Compartilhamento e ElevenReader](docs/compartilhamento-e-elevenreader.md) | Permalinks públicos (`/share/`), capas PNG temáticas, Authelia, EPUB 3 por volume e fluxo com o ElevenReader |
 | [Celular e PWA](docs/celular-pwa.md) | Instalar como aplicativo no celular |
 | [Capturas de tela](docs/capturas-de-tela.md) | Galeria completa |
 | [Arquitetura](docs/arquitetura.md) | Visão geral, stack, estrutura do código, ciclo de geração, SSE |

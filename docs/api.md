@@ -72,7 +72,7 @@ Detalhes: [Modo Diálogo](modo-dialogo.md).
 
 ## Compartilhamento público (permalinks)
 
-Rotas sob `/share/` (projetadas para *bypass* isolado em proxies como Authelia; sem listagem, `X-Robots-Tag: noindex, nofollow`; respondem `404` se a crônica não tiver `share_enabled = true`):
+Rotas sob `/share/` (projetadas para *bypass* isolado em proxies como Authelia; sem listagem, `X-Robots-Tag: noindex, nofollow`; respondem `404` se a crônica não tiver `share_enabled = true`). Detalhes, configuração do Authelia e fluxo com o ElevenReader em [Compartilhamento e ElevenReader](compartilhamento-e-elevenreader.md).
 
 | Rota | Descrição |
 | --- | --- |
