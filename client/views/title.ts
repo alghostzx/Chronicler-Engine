@@ -1,5 +1,6 @@
 import { api, ApiError, THEMES, type ModelsInfo, type Session, type SettingsInfo, type ThemeId } from '../api';
 import { autoGrow, h, mount, openModal, toast, confirmModal, type ModalHandle } from '../dom';
+import { clearLocalDraft } from '../draftSync';
 import { applyTitleScreen } from '../theme';
 import { modelOptions } from './options';
 
@@ -119,6 +120,7 @@ export async function renderTitle(root: HTMLElement, initial: TitleView): Promis
                   if (!(await confirmModal('Excluir crônica', `Excluir “${s.title}” e todo o seu histórico? Isto não pode ser desfeito.`, { danger: true, confirmLabel: 'Excluir' }))) return;
                   try {
                     await api('DELETE', `/api/sessions/${s.id}`);
+                    clearLocalDraft(s.id);
                     sessions = sessions.filter((x) => x.id !== s.id);
                     paint();
                     syncMenu();
