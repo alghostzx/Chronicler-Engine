@@ -134,6 +134,27 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: AppContext): vo
     },
   );
 
+  // Salva (ou limpa) o rascunho de prompt de uma página nova na Doca.
+  app.put<{ Params: { id: string }; Body: { draft_prompt: string } }>(
+    '/api/sessions/:id/draft',
+    {
+      schema: {
+        params: idParams,
+        body: {
+          type: 'object',
+          required: ['draft_prompt'],
+          additionalProperties: false,
+          properties: { draft_prompt: { type: 'string', minLength: 0, maxLength: 20000 } },
+        },
+      },
+    },
+    async (req) => {
+      requireSession(req.params.id);
+      const session = repos.sessions.setDraftPrompt(req.params.id, req.body.draft_prompt)!;
+      return { draft_prompt: session.draft_prompt };
+    },
+  );
+
   app.delete<{ Params: { id: string } }>('/api/sessions/:id', { schema: { params: idParams } }, async (req, reply) => {
     requireSession(req.params.id);
     ctx.audio.cancelMany(repos.pages.listAll(req.params.id).map((p) => p.id));

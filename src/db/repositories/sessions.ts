@@ -97,6 +97,12 @@ export class SessionsRepository {
     return this.get(id);
   }
 
+  /** Salva (ou limpa, quando `""`) o rascunho de prompt de página nova sem alterar `updated_at` da lista de crônicas. */
+  setDraftPrompt(id: string, draftPrompt: string): Session | undefined {
+    this.db.prepare('UPDATE sessions SET draft_prompt = ? WHERE id = ?').run(draftPrompt, id);
+    return this.get(id);
+  }
+
   touch(id: string): void {
     this.db.prepare('UPDATE sessions SET updated_at = CURRENT_TIMESTAMP WHERE id = ?').run(id);
   }
