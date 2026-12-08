@@ -13,7 +13,7 @@ Bem-vindo ao **Chronicler Engine**. Se você é um agente de IA iniciando uma se
 - **Fluxo Git:**
   - **Features novas:** desenvolva em ramo `feature/...`, faça commits parciais e integre em `main` com `git merge --no-ff`.
   - **Bugfixes e pequenos patches (ex.: ajustes pontuais ou documentação):** commits diretos em `main` são permitidos.
-  - **`git push`:** só execute mediante autorização explícita do autor.
+  - **`git push`:** autorizado automaticamente após concluir e validar a entrega (portão de qualidade verde).
 - **Documentação viva:** cada mudança de comportamento ou rota deve atualizar o respectivo documento em [`docs/`](docs) (e [`TASKS.md`](TASKS.md) se alterar o estado do projeto).
 - **Portão de qualidade obrigatório antes de concluir qualquer entrega:**
   ```bash

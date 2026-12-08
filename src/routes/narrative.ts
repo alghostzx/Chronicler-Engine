@@ -47,6 +47,7 @@ export function registerNarrativeRoutes(app: FastifyInstance, ctx: AppContext): 
                 model_identifier: model,
               });
               const dialogue = turns.maybeCreateDialogue(session.id, result);
+              repos.sessions.setDraftPrompt(session.id, '');
               repos.sessions.touch(session.id);
               return { page, discarded: 0, dialogue };
             }),

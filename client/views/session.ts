@@ -35,6 +35,7 @@ import { createPlayerBar } from '../playerBar';
 import { icon } from '../icons';
 import { applyTheme } from '../theme';
 import { createModeControl, createThemeControl, iconButton } from '../controls';
+import { createDraftSync, type DraftStatus } from '../draftSync';
 import { pageCard, pageHeader } from '../pageCard';
 import { openCompaction } from './compaction';
 import { createDrawer } from './drawer';
@@ -952,8 +953,32 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
   }
 
   // --- Doca de Ação ---------------------------------------------------------------------------------
-  let inputValue = '';
+  let dialogueInput = '';
   let dockTa: HTMLTextAreaElement | null = null;
+  const draftStatusEl = h('p', { class: 'hidden text-xs text-muted', 'aria-live': 'polite', 'data-draft-status': 'idle' });
+  const paintDraftStatus = (st: DraftStatus): void => {
+    draftStatusEl.setAttribute('data-draft-status', st);
+    if (dlg || st === 'idle') {
+      draftStatusEl.textContent = '';
+      draftStatusEl.className = 'hidden text-xs text-muted';
+      return;
+    }
+    if (st === 'saving') {
+      draftStatusEl.textContent = 'Salvando rascunho…';
+      draftStatusEl.className = 'text-xs text-muted';
+    } else if (st === 'saved') {
+      draftStatusEl.textContent = 'Rascunho salvo';
+      draftStatusEl.className = 'text-xs text-muted';
+    } else {
+      draftStatusEl.textContent = 'Sem conexão — rascunho mantido neste navegador';
+      draftStatusEl.className = 'text-xs text-hp-warn';
+    }
+  };
+  const draftSync = createDraftSync({
+    sessionId,
+    serverDraft: detail.session.draft_prompt ?? '',
+    onStatusChange: paintDraftStatus,
+  });
   function hpBar(): HTMLElement {
     if (!tokens) {
       return h('p', { class: 'text-xs text-muted' }, tokensError ? 'HP do contexto indisponível (verifique a chave da API).' : 'Calculando o HP do contexto…');
@@ -984,7 +1009,7 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
       h('textarea', {
         class: 'input min-h-[3.5rem] flex-1 resize-y font-reading',
         rows: '2',
-        value: inputValue,
+        value: inDialogue ? dialogueInput : draftSync.value,
         disabled: busy || (inDialogue && (dlg!.waiting || setupPending)),
         'aria-label': inDialogue ? 'Sua fala' : 'Instrução para o Narrador',
         placeholder: preparingDialogue
@@ -997,7 +1022,11 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
       }),
     );
     ta.addEventListener('input', () => {
-      inputValue = ta.value;
+      if (dlg) {
+        dialogueInput = ta.value;
+      } else {
+        draftSync.onChange(ta.value);
+      }
     });
     ta.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
@@ -1086,6 +1115,7 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
         )
       : null;
 
+    paintDraftStatus(draftSync.status);
     mount(
       dock,
       h(
@@ -1094,6 +1124,7 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
         h('div', { class: 'dock-meta flex flex-wrap items-center gap-x-3 gap-y-2' }, h('div', { class: 'min-w-[16rem] flex-1' }, hpBar()), compact),
         dialogueBar,
         h('div', { class: 'flex gap-2' }, ta, send, passBtn),
+        draftStatusEl,
       ),
     );
     // Preserva foco e cursor quando a doca é reconstruída (ex.: HP recalculado enquanto o jogador digita).
@@ -1198,15 +1229,18 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
   }
 
   async function submit(): Promise<void> {
-    const text = inputValue.trim();
-    if (text === '' || busy) return;
+    if (busy) return;
     if (dlg) {
+      const text = dialogueInput.trim();
+      if (text === '') return;
       await sendDialogueMessage(text);
       return;
     }
+    const text = draftSync.value.trim();
+    if (text === '') return;
     const ok = await runTurn(`/api/sessions/${sessionId}/narrative/next`, { player_instruction: text });
     if (ok) {
-      inputValue = '';
+      draftSync.clearConfirmed();
       renderDock();
     }
   }
@@ -1298,7 +1332,7 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
       await streamDialogueRound(state.dialogue.id, payload, {
         onPlayerTurn: (playerMsg) => {
           state.messages = [...state.messages, playerMsg];
-          if (payload.message !== undefined) inputValue = '';
+          if (payload.message !== undefined) dialogueInput = '';
           if (!disposed) {
             renderTome(true);
             renderDock();
@@ -1726,7 +1760,7 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
     try {
       const r = await api<{ dialogue: Dialogue; messages: DialogueMessage[] }>('POST', `/api/narrative/pages/${b.id}/redo-dialogue`, { confirm_truncate: later > 0 });
       dlg = { dialogue: r.dialogue, messages: r.messages, wantsEnd: false, waiting: false };
-      inputValue = '';
+      dialogueInput = '';
       renderTome(true);
       renderDock();
     } catch (err) {
@@ -1761,6 +1795,7 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
 
   return () => {
     disposed = true;
+    draftSync.dispose();
     controller?.abort();
     continuous.dispose();
     bar.dispose();

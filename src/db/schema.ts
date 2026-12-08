@@ -29,11 +29,13 @@
  * Versão 7: cache de trechos de áudio por página (`page_audio_chunks`). Guarda cada trecho sintetizado
  * (WAV) associado à página, permitindo reaproveitar trechos inalterados após edições pontuais de texto.
  *
+ * Versão 11: autosave do rascunho de prompt de página nova (`sessions.draft_prompt`).
+ *
  * A partir da versão 4 o projeto (alpha) migra bancos existentes: ver `migrations.ts`. Esta constante
  * descreve o schema de um banco NOVO; a ordem das colunas acrescentadas é a mesma dos `ALTER TABLE`
  * da migração (um teste confere que os dois caminhos geram o mesmo schema).
  */
-export const SCHEMA_VERSION = 10;
+export const SCHEMA_VERSION = 11;
 
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS app_settings (
@@ -53,7 +55,8 @@ CREATE TABLE IF NOT EXISTS sessions (
     tts_auto INTEGER,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-    share_enabled INTEGER NOT NULL DEFAULT 0 CHECK (share_enabled IN (0, 1))
+    share_enabled INTEGER NOT NULL DEFAULT 0 CHECK (share_enabled IN (0, 1)),
+    draft_prompt TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS narrative_pages (

@@ -207,4 +207,11 @@ export const MIGRATIONS: readonly Migration[] = [
       remapColumn('dialogue_messages', 'id', messageMap);
     },
   },
+  {
+    version: 11,
+    description: 'autosave do rascunho de prompt de página nova (sessions.draft_prompt)',
+    up(db) {
+      db.exec(`ALTER TABLE sessions ADD COLUMN draft_prompt TEXT NOT NULL DEFAULT '';`);
+    },
+  },
 ];

@@ -25,6 +25,8 @@ export interface Session {
   tts_auto: boolean | null;
   /** Compartilhamento por permalink habilitado nesta crônica (irreversível depois de ligado). */
   share_enabled: boolean;
+  /** Rascunho salvo automaticamente do prompt de página nova (vazio quando não há rascunho). */
+  draft_prompt: string;
   created_at: string;
   updated_at: string;
 }

@@ -26,6 +26,7 @@ Eventos SSE e o ciclo de geração: [Arquitetura](arquitetura.md#ciclo-de-uma-ge
 | `POST /api/sessions` | Cria (`201 { session }`). `title` obrigatório; `system_rules`, `world_context`, `active_theme`, `token_limit` (1.000–10.000.000), `model`, `tts_auto` opcionais |
 | `GET /api/sessions/:id` | `{ session, pages, archives, archived_pages, active_dialogue, tts_enabled }`: páginas ativas já com `audio` (só metadados), o diálogo ativo (com `participants` e seus cérebros) e se a narração nativa está habilitada |
 | `PUT /api/sessions/:id/context` | Atualiza os mesmos campos de `POST` (ao menos um) |
+| `PUT /api/sessions/:id/draft` | `{ draft_prompt }` (0–20.000 chars): salva (ou limpa, com `""`) o rascunho de prompt de página nova da Doca, sincronizado entre aparelhos; zerado automaticamente quando `POST /api/sessions/:id/narrative/next` grava uma nova página |
 | `POST /api/sessions/:id/share/enable` | Ativa irreversivelmente o compartilhamento por permalink (`share_enabled = true`) nesta crônica |
 | `DELETE /api/sessions/:id` | Exclui (cascata) e cancela os jobs de áudio |
 | `GET /api/sessions/:id/export` | Markdown da crônica: `?scope=all\|active\|archived` e `?include_context=true` ([Narrador](narrador.md#exportação-em-markdown)) |
