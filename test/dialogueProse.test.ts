@@ -2,11 +2,13 @@ import { describe, expect, it } from 'vitest';
 import {
   buildDialoguePageRequest,
   checkDialogueFidelity,
+  isMultiNpcTranscript,
   parseDialoguePage,
   speechWords,
 } from '../src/ai/dialogueProse.js';
 
-const RAW = '**Senhor Natas:** Lhe ofereço a cura à aflição de seu pai, apenas ao custo da sua alma por 100 anos.\n\n**Johnny Blaze:** Muito bem, eu aceito, só termine logo com isso.';
+const RAW =
+  '**Senhor Natas:** Lhe ofereço a cura à aflição de seu pai, apenas ao custo da sua alma por 100 anos.\n\n**Johnny Blaze:** Muito bem, eu aceito, só termine logo com isso.';
 
 describe('parseDialoguePage', () => {
   it('lê um parágrafo por fala, separando o rótulo', () => {
@@ -36,6 +38,17 @@ describe('parseDialoguePage', () => {
   });
 });
 
+describe('isMultiNpcTranscript', () => {
+  it('identifica 1-para-1 (<= 2 participantes) vs multi-NPC (>= 3 participantes, incluindo só {ação})', () => {
+    expect(isMultiNpcTranscript(RAW)).toBe(false);
+    expect(
+      isMultiNpcTranscript(
+        '**Protagonista:** Oi.\n\n**Elena:** Olá.\n\n**Guarda:** {observa em silêncio}',
+      ),
+    ).toBe(true);
+  });
+});
+
 describe('speechWords', () => {
   it('ignora caixa, acentos e pontuação', () => {
     expect(speechWords('— Ação, SÓ isso!')).toEqual(['acao', 'so', 'isso']);
@@ -50,30 +63,69 @@ describe('checkDialogueFidelity', () => {
     '— Muito bem, eu aceito, — disse, rendido — só termine logo com isso.';
 
   it('aceita falas intactas, mesmo partidas por marcações e gestos', () => {
-    expect(checkDialogueFidelity(RAW, PROSE)).toEqual({ ok: true, missing: [] });
+    expect(checkDialogueFidelity(RAW, PROSE)).toEqual({ ok: true, missing: [], missingLines: [] });
   });
 
   it('ignora diferenças de pontuação, caixa e acentos', () => {
     expect(checkDialogueFidelity('**A:** Ola, tudo bem?', '— OLÁ tudo bem')).toMatchObject({ ok: true });
   });
 
-  it('reprova fala omitida', () => {
+  it('reprova fala omitida e reporta o trecho exato em missingLines', () => {
     const r = checkDialogueFidelity(RAW, PROSE.replace('— Muito bem, eu aceito, — disse, rendido — só termine logo com isso.', ''));
     expect(r.ok).toBe(false);
     expect(r.missing).toContain('aceito');
+    expect(r.missingLines).toEqual(['Muito bem, eu aceito, só termine logo com isso.']);
   });
 
   it('reprova palavra trocada ou omitida dentro da fala', () => {
     const r = checkDialogueFidelity(RAW, PROSE.replace('à aflição de seu pai', 'à doença de seu pai'));
     expect(r.ok).toBe(false);
     expect(r.missing).toEqual(expect.arrayContaining(['aflicao']));
+    expect(r.missingLines).toEqual([
+      'Lhe ofereço a cura à aflição de seu pai, apenas ao custo da sua alma por 100 anos.',
+    ]);
   });
 
-  it('reprova falas fora de ordem', () => {
-    const swapped =
-      '— Muito bem, eu aceito, só termine logo com isso.\n\n' +
-      '— Lhe ofereço a cura à aflição de seu pai, apenas ao custo da sua alma por 100 anos.';
-    expect(checkDialogueFidelity(RAW, swapped).ok).toBe(false);
+  it('aceita falas reordenadas (ex.: Narrador reagrupando conversas paralelas multi-NPC)', () => {
+    const parallelRaw =
+      '**Protagonista:** Elena, você trouxe o mapa?\n\n' +
+      '**Guarda:** Ei, taverneiro, mais duas canecas aqui!\n\n' +
+      '**Elena:** Trouxe sim, está dobrado no meu casaco.\n\n' +
+      '**Taverneiro:** Já levo, chefe, aguenta só um segundo.';
+    const groupedProse =
+      'No canto do balcão, o guarda ergueu o braço.\n\n' +
+      '— Ei, taverneiro, mais duas canecas aqui!\n\n' +
+      '— Já levo, chefe, aguenta só um segundo — respondeu o taverneiro, limpando o pano.\n\n' +
+      'Enquanto isso, à mesa dos fundos, a conversa seguia em tom baixo.\n\n' +
+      '— Elena, você trouxe o mapa?\n\n' +
+      '— Trouxe sim, está dobrado no meu casaco.';
+    expect(checkDialogueFidelity(parallelRaw, groupedProse)).toEqual({ ok: true, missing: [], missingLines: [] });
+  });
+
+  it('consome ocorrências: duas falas idênticas exigem duas ocorrências distintas na prosa', () => {
+    const dupRaw = '**Elena:** Sim.\n\n**Guarda:** Sim.';
+    expect(checkDialogueFidelity(dupRaw, '— Sim — respondeu Elena.').ok).toBe(false);
+    expect(checkDialogueFidelity(dupRaw, '— Sim — disse Elena.\n\n— Sim — confirmou o guarda.').ok).toBe(true);
+  });
+
+  it('casa falas longas primeiro para que uma fala curta não roube palavra de dentro de uma fala longa', () => {
+    const raw = '**Elena:** Sim.\n\n**Guarda:** Sim, eu concordo com o plano.';
+    // Só a fala longa aparece na prosa: a curta "Sim." não pode reutilizar o "Sim" da fala longa
+    const onlyLong = '— Sim, eu concordo com o plano — disse o guarda.';
+    const r = checkDialogueFidelity(raw, onlyLong);
+    expect(r.ok).toBe(false);
+    expect(r.missingLines).toEqual(['Sim.']);
+
+    const both = '— Sim, eu concordo com o plano — disse o guarda.\n\n— Sim — acrescentou Elena.';
+    expect(checkDialogueFidelity(raw, both).ok).toBe(true);
+  });
+
+  it('prefere o encaixe compacto e não se perde quando a primeira palavra da fala aparece antes na narração', () => {
+    const raw = '**Elena:** Não entre nessa sala agora.';
+    const prose =
+      'Não havia vento algum naquele corredor escuro. Elena segurou o braço dele com firmeza.\n\n' +
+      '— Não entre nessa sala agora.';
+    expect(checkDialogueFidelity(raw, prose)).toEqual({ ok: true, missing: [], missingLines: [] });
   });
 
   it('reprova fala picotada demais (acima do limite de interrupções)', () => {
@@ -95,7 +147,7 @@ describe('checkDialogueFidelity', () => {
       'Sicrano rompeu o lacre e provou um trago rápido, franzindo o rosto imediatamente.\n\n' +
       '— Nossa, tá azedo, não dá para beber isso.\n\n' +
       'Sem cerimônia, virou a lata e deixou o líquido escorrer pelas pedras do chão.';
-    expect(checkDialogueFidelity(transcriptWithActions, narratedProse)).toEqual({ ok: true, missing: [] });
+    expect(checkDialogueFidelity(transcriptWithActions, narratedProse)).toEqual({ ok: true, missing: [], missingLines: [] });
   });
 });
 
@@ -107,17 +159,36 @@ describe('buildDialoguePageRequest', () => {
     rawTranscript: RAW,
   };
 
-  it('usa as regras como instrução de sistema e traz mundo, corpus e transcrição literal', () => {
+  it('em diálogo 1-para-1 mantém a regra de mesma ordem e traz mundo, corpus e transcrição literal', () => {
     const req = buildDialoguePageRequest(base);
     expect(req.systemInstruction).toBe('REGRAS');
     expect(req.userText).toContain('Reino de Aldor');
     expect(req.userText).toContain('Prosa anterior.');
     expect(req.userText).toContain(RAW);
-    expect(req.userText).toContain('palavra por palavra');
+    expect(req.userText).toContain('palavra por palavra e na mesma ordem');
+    expect(req.userText).not.toContain('conversas paralelas');
     expect(req.userText).not.toContain('ATENÇÃO');
   });
 
-  it('a nova tentativa traz as palavras que sumiram', () => {
+  it('em diálogo multi-NPC autoriza reagrupar conversas paralelas preservando causa e efeito', () => {
+    const multiRaw =
+      '**Protagonista:** Elena, trouxe o mapa?\n\n**Elena:** Sim.\n\n**Guarda:** Ei, vocês dois!';
+    const req = buildDialoguePageRequest({ ...base, rawTranscript: multiRaw });
+    expect(req.userText).toContain('conversas paralelas');
+    expect(req.userText).toContain('ordem causal interna');
+  });
+
+  it('a nova tentativa cita as falas exatas reprovadas quando previousMissingLines está presente', () => {
+    const req = buildDialoguePageRequest({
+      ...base,
+      previousMissing: ['aceito'],
+      previousMissingLines: ['Muito bem, eu aceito, só termine logo com isso.'],
+    });
+    expect(req.userText).toContain('ATENÇÃO');
+    expect(req.userText).toContain('«Muito bem, eu aceito, só termine logo com isso.»');
+  });
+
+  it('mantém fallback de aviso por palavras quando só previousMissing é informado', () => {
     const req = buildDialoguePageRequest({ ...base, previousMissing: ['aceito', 'alma'] });
     expect(req.userText).toContain('ATENÇÃO');
     expect(req.userText).toContain('aceito, alma');

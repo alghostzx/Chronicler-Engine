@@ -174,6 +174,7 @@ export class TurnRunner {
 
       let approved: string | undefined;
       let missing: string[] = [];
+      let missingLines: string[] = [];
       for (let attempt = 1; attempt <= MAX_NARRATION_ATTEMPTS && !approved; attempt++) {
         if (attempt > 1) sse.send('retry', { attempt, of: MAX_NARRATION_ATTEMPTS });
         sse.send('status', {
@@ -190,6 +191,7 @@ export class TurnRunner {
           precedingPages: opts.precedingPages,
           rawTranscript: opts.rawTranscript,
           previousMissing: missing,
+          previousMissingLines: missingLines,
         });
         let result: NarratorResult | undefined;
         try {
@@ -200,13 +202,17 @@ export class TurnRunner {
         } catch (err) {
           if (!(err instanceof NarratorResponseError)) throw err;
           missing = []; // JSON inválido conta como tentativa perdida
+          missingLines = [];
           continue;
         }
         if (sse.signal.aborted) return;
         if (!result) continue;
         const check = checkDialogueFidelity(opts.rawTranscript, result.narrative_text);
         if (check.ok) approved = result.narrative_text;
-        else missing = check.missing;
+        else {
+          missing = check.missing;
+          missingLines = check.missingLines;
+        }
       }
 
       if (!approved && !opts.fallbackToRaw) {
