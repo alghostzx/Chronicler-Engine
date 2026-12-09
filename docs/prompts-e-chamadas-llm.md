@@ -261,10 +261,15 @@ REGRAS DESTA PÁGINA:
 6. NÃO avance a história além do que a conversa e as ações mostram e NÃO invente falas novas.
 ```
 
-Em caso de retentativa (`attempt > 1` após reprovação na checagem de fidelidade), é anexado ao final:
+> **Diálogos multi-NPC (≥ 3 participantes distintos):** as regras 1 e 2 são ajustadas automaticamente para autorizar o Narrador a agrupar ou intercalar conversas paralelas para tornar a leitura mais fluida (mantendo a ordem causal interna de cada troca e movendo cada ação `{…}` junto com o momento e a fala a que pertence).
+
+Em caso de retentativa (`attempt > 1` após reprovação na checagem de fidelidade), é anexado ao final (citando até 4 falas reprovadas):
 
 ```text
-ATENÇÃO: a tentativa anterior alterou ou omitiu palavras das falas (por exemplo: <até 8 palavras ausentes>). Copie cada fala exatamente como aparece na transcrição.
+ATENÇÃO: a tentativa anterior omitiu ou alterou as seguintes falas da transcrição:
+- «<trecho literal da fala 1>»
+- «<trecho literal da fala 2>»
+Copie cada fala exatamente palavra por palavra, sem trocar, resumir nem omitir termos.
 ```
 
 ### `responseJsonSchema`
