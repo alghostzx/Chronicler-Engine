@@ -261,7 +261,12 @@ REGRAS DESTA PÁGINA:
 6. NÃO avance a história além do que a conversa e as ações mostram e NÃO invente falas novas.
 ```
 
-> **Diálogos multi-NPC (≥ 3 participantes distintos):** as regras 1 e 2 são ajustadas automaticamente para autorizar o Narrador a agrupar ou intercalar conversas paralelas para tornar a leitura mais fluida (mantendo a ordem causal interna de cada troca e movendo cada ação `{…}` junto com o momento e a fala a que pertence).
+Em diálogos **multi-NPC** (≥ 3 participantes distintos, detectado por `isMultiNpcTranscript`), as regras 1 e 2 acima são substituídas literalmente por:
+
+```text
+1. Tudo o que está FORA de chaves {…} são FALAS ditas em voz alta: preserve TODAS as falas EXATAMENTE como estão, palavra por palavra, em discurso direto, introduzidas por travessão (—). Não resuma, não reescreva, não omita nem acrescente palavras dentro das falas. Como há vários personagens em cena e podem existir conversas em paralelo, você PODE agrupar ou intercalar conversas paralelas para tornar a leitura mais fluida e menos caótica — desde que preserve integralmente todas as falas, mantenha a ordem causal interna de cada troca (pergunta antes de resposta) e mantenha no ponto certo eventos que afetam todos os presentes.
+2. Tudo o que está DENTRO de chaves {…} são AÇÕES FÍSICAS e gestos realizados na cena: transforme cada ação {…} em prosa narrativa literária acompanhando o momento e a fala a que ela pertence (sem copiar as chaves "{}" para o texto final). Você tem liberdade literária para redigir a ação em prosa, mas não deve omitir nenhuma ação realizada.
+```
 
 Em caso de retentativa (`attempt > 1` após reprovação na checagem de fidelidade), é anexado ao final (citando até 4 falas reprovadas):
 
