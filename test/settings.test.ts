@@ -50,6 +50,20 @@ describe('settings', () => {
     const settings = await t.app.inject({ method: 'GET', url: '/api/settings' });
     expect(settings.json().default_model).toBe('gemini-2.5-pro');
   });
+
+  it('narrator_cache começa desligado (false) e alterna via PUT /api/settings/narrator-cache', async () => {
+    const initial = (await t.app.inject({ method: 'GET', url: '/api/settings' })).json();
+    expect(initial.narrator_cache).toBe(false);
+
+    const on = await t.app.inject({ method: 'PUT', url: '/api/settings/narrator-cache', payload: { narrator_cache: true } });
+    expect(on.statusCode).toBe(200);
+    expect(on.json()).toEqual({ narrator_cache: true });
+    expect((await t.app.inject({ method: 'GET', url: '/api/settings' })).json().narrator_cache).toBe(true);
+
+    const off = await t.app.inject({ method: 'PUT', url: '/api/settings/narrator-cache', payload: { narrator_cache: false } });
+    expect(off.statusCode).toBe(200);
+    expect((await t.app.inject({ method: 'GET', url: '/api/settings' })).json().narrator_cache).toBe(false);
+  });
 });
 
 describe('modelos', () => {

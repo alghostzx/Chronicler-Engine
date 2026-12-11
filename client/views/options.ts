@@ -46,6 +46,7 @@ export async function renderOptions(root: HTMLElement): Promise<void> {
 
   const keyBox = h('div');
   const defaultSelectHost = h('div');
+  const cacheToggleHost = h('div');
   let models: ModelsInfo = { models: [], default_model: settings.default_model, effective_default_model: settings.default_model, available: false };
 
   async function loadModels(refresh = false): Promise<void> {
@@ -63,6 +64,7 @@ export async function renderOptions(root: HTMLElement): Promise<void> {
   const rerender = () => {
     renderKey();
     renderDefaultModel();
+    renderNarratorCache();
   };
 
   // --- Chave de API ---------------------------------------------------------------------------
@@ -161,6 +163,48 @@ export async function renderOptions(root: HTMLElement): Promise<void> {
     );
   }
 
+  // --- Cache de prompt no Narrador (Gemini 4) --------------------------------------------------
+  function renderNarratorCache() {
+    const check = h('input', {
+      type: 'checkbox',
+      class: 'mt-0.5 h-4 w-4 shrink-0 accent-[var(--accent)]',
+      checked: settings.narrator_cache,
+      'aria-label': 'Cache de prompt no Narrador (Gemini 4)',
+    });
+    check.addEventListener('change', async () => {
+      const next = check.checked;
+      check.disabled = true;
+      try {
+        const res = await api<{ narrator_cache: boolean }>('PUT', '/api/settings/narrator-cache', { narrator_cache: next });
+        settings = { ...settings, narrator_cache: res.narrator_cache };
+        toast(next ? 'Cache de prompt no Narrador ativado.' : 'Cache de prompt no Narrador desativado.', 'success');
+      } catch (err) {
+        check.checked = settings.narrator_cache;
+        toast((err as Error).message, 'error');
+      } finally {
+        check.disabled = false;
+      }
+    });
+    mount(
+      cacheToggleHost,
+      h(
+        'label',
+        { class: 'flex cursor-pointer items-start gap-2.5 text-sm' },
+        check,
+        h(
+          'span',
+          { class: 'space-y-0.5' },
+          h('span', { class: 'block font-medium text-strong' }, 'Cache de prompt no Narrador (Gemini 4)'),
+          h(
+            'span',
+            { class: 'block text-xs text-muted' },
+            'Desligado por padrão para evitar a taxa de escrita (+25%) quando há mais de 5 min entre páginas. Ative em sessões contínuas (< 5 min por página) para 95% de desconto no corpus. Diálogos e compactação continuam otimizados automaticamente.',
+          ),
+        ),
+      ),
+    );
+  }
+
   document.title = 'Opções — Chronicler Engine';
   mount(
     root,
@@ -182,6 +226,7 @@ export async function renderOptions(root: HTMLElement): Promise<void> {
           h('h2', { class: 'font-display text-lg text-strong' }, 'Conexão com o Gemini'),
           keyBox,
           defaultSelectHost,
+          cacheToggleHost,
         ),
         createTtsSettingsCard(),
       ),

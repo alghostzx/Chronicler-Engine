@@ -12,10 +12,11 @@ Eventos SSE e o ciclo de geração: [Arquitetura](arquitetura.md#ciclo-de-uma-ge
 | Rota | Descrição |
 | --- | --- |
 | `GET /api/health` | `{ status: "ok" }` (usado pelo `HEALTHCHECK`) |
-| `GET /api/settings` | `{ api_key_configured, default_model, default_system_rules }` (o texto padrão das regras serve ao *Restaurar padrão*) |
+| `GET /api/settings` | `{ api_key_configured, default_model, default_system_rules, narrator_cache }` (o texto padrão das regras serve ao *Restaurar padrão*; `narrator_cache` controla o prompt caching do Narrador no Gemini 4) |
 | `POST /api/settings/key` | `{ api_key }`: **valida** chamando `models.list` antes de gravar; chave inválida → `400` e nada é salvo. A chave nunca é devolvida |
 | `DELETE /api/settings/key` | Remove a chave |
 | `PUT /api/settings/model` | `{ default_model }`: modelo padrão global |
+| `PUT /api/settings/narrator-cache` | `{ narrator_cache }`: ativa ou desativa o prompt caching nas chamadas do Narrador (`narrative/next` e `regenerate`); desligado por padrão para evitar taxa de escrita de `1.25x` no Gemini 4 quando o intervalo entre páginas passa de 5 min |
 | `GET /api/models` | `{ models, default_model, effective_default_model, available }`. Lista de `models.list` com suporte a `generateContent`, filtrada para **texto** (sem imagem, TTS, música, transcrição, agentes e multimodais de saída) e em cache por 10 min (`?refresh=true` força). `effective_default_model` aplica o *fallback* (primeiro Flash listado) |
 
 ## Sessões

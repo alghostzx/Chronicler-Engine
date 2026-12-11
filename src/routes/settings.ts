@@ -4,6 +4,12 @@ import { DEFAULT_MODEL_SETTING, pickEffectiveModel } from '../ai/models.js';
 import { HttpError, type AppContext } from '../context.js';
 import { DEFAULT_SYSTEM_RULES } from '../prompts/narrator.js';
 
+export const NARRATOR_CACHE_SETTING = 'narrator_cache';
+
+export function isNarratorCacheEnabled(getSetting: (key: string) => string | undefined): boolean {
+  return getSetting(NARRATOR_CACHE_SETTING) === '1';
+}
+
 export function registerSettingsRoutes(app: FastifyInstance, ctx: AppContext): void {
   const { repos, models } = ctx;
 
@@ -11,6 +17,7 @@ export function registerSettingsRoutes(app: FastifyInstance, ctx: AppContext): v
     api_key_configured: repos.settings.get(API_KEY_SETTING) !== undefined,
     default_model: models.configuredDefault(),
     default_system_rules: DEFAULT_SYSTEM_RULES,
+    narrator_cache: isNarratorCacheEnabled((k) => repos.settings.get(k)),
   }));
 
   app.post<{ Body: { api_key: string } }>(
@@ -61,6 +68,24 @@ export function registerSettingsRoutes(app: FastifyInstance, ctx: AppContext): v
     async (req) => {
       repos.settings.set(DEFAULT_MODEL_SETTING, req.body.default_model);
       return { default_model: req.body.default_model };
+    },
+  );
+
+  app.put<{ Body: { narrator_cache: boolean } }>(
+    '/api/settings/narrator-cache',
+    {
+      schema: {
+        body: {
+          type: 'object',
+          required: ['narrator_cache'],
+          additionalProperties: false,
+          properties: { narrator_cache: { type: 'boolean' } },
+        },
+      },
+    },
+    async (req) => {
+      repos.settings.set(NARRATOR_CACHE_SETTING, req.body.narrator_cache ? '1' : '0');
+      return { narrator_cache: req.body.narrator_cache };
     },
   );
 

@@ -8,6 +8,7 @@ import { buildDialoguePageRequest, checkDialogueFidelity, MAX_NARRATION_ATTEMPTS
 import { HttpError, type AppContext } from '../context.js';
 import type { DialogueSession, Page, Session } from '../db/types.js';
 import { openSse } from './sse.js';
+import { isNarratorCacheEnabled } from './settings.js';
 
 export interface PersistOutcome {
   page: Page;
@@ -103,7 +104,8 @@ export class TurnRunner {
       sse.send('start', { model });
 
       let result: NarratorResult | undefined;
-      for await (const ev of streamNarratorTurn(gateway, { model, request: opts.request, signal: sse.signal })) {
+      const disableCache = !isNarratorCacheEnabled((k) => this.ctx.repos.settings.get(k));
+      for await (const ev of streamNarratorTurn(gateway, { model, request: opts.request, signal: sse.signal, disableCache })) {
         if (ev.type === 'chunk') sse.send('chunk', { text: ev.text });
         else result = ev.result;
       }

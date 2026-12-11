@@ -16,7 +16,7 @@ export type NarratorEvent =
  */
 export async function* streamNarratorTurn(
   gateway: GeminiGateway,
-  params: { model: string; request: NarratorRequestParts; signal?: AbortSignal },
+  params: { model: string; request: NarratorRequestParts; signal?: AbortSignal; disableCache?: boolean },
 ): AsyncGenerator<NarratorEvent> {
   const req: GenerateRequest = {
     model: params.model,
@@ -24,6 +24,7 @@ export async function* streamNarratorTurn(
     userText: params.request.userText,
     responseJsonSchema: NARRATOR_RESPONSE_SCHEMA,
     signal: params.signal,
+    disableCache: params.disableCache,
   };
 
   const extractor = new NarrativeTextExtractor();
