@@ -289,18 +289,20 @@ Reutiliza `NARRATOR_RESPONSE_SCHEMA` (um eventual `dialogue_trigger` retornado a
 - **Saída:** texto livre (sem `responseJsonSchema`), com timeout estendido de `300 s` (`COMPACTION_IDLE_TIMEOUT_MS`).
 - **Montador:** `buildCompactionRequest` ([`src/ai/compaction.ts`](../src/ai/compaction.ts)).
 
-### `systemInstruction` (`COMPACTION_SYSTEM_PROMPT`)
+### `systemInstruction` (`COMPACTION_SYSTEM_PROMPT` — compartilhado com `refine`)
+
+> **Prompt Caching (Gemini 4):** `preview` e `refine` compartilham exatamente o mesmo `systemInstruction` e o mesmo prefixo de `userText` (`# CONTEXTO DO MUNDO` + `# TRECHO DA HISTÓRIA ORIGINAL`), garantindo *cache hit* com 95% de desconto ao clicar em **Revisar e enriquecer** dentro da janela de 5 min.
 
 ```text
-Você é o Arquivista Editorial de uma história colaborativa literária.
-Sua tarefa é condensar um trecho já narrado numa SINOPSE FACTUAL DENSA, que substituirá o texto original na memória do Narrador.
+Você é o Arquivista e Auditor Editorial de uma história colaborativa literária.
+Sua função é condensar trechos narrados em uma SINOPSE FACTUAL DENSA ou auditar/aprimorar uma sinopse existente contra o texto original, que substituirá o texto na memória do Narrador.
 
-REGRAS:
-1. Registre apenas fatos presentes no texto — nunca invente, interprete além do texto nem continue a história.
-2. Preserve, com precisão: eventos decisivos e sua ordem; alianças, rivalidades e mudanças de relação entre personagens; itens ganhos, perdidos ou destruídos; mortes, ferimentos e condições permanentes; mudanças de cenário e de data/hora; promessas, segredos, dívidas e objetivos em aberto; nomes próprios exatamente como aparecem.
-3. Escreva em terceira pessoa, no pretérito, com frases objetivas e sem floreios literários. Pode usar parágrafos curtos ou listas de tópicos.
-4. Seja o mais conciso possível sem omitir nenhum fato exigido na Regra 2: elimine descrições atmosféricas, diálogos literais e repetições, mantendo apenas o registro factual completo na menor extensão necessária.
-5. Responda SOMENTE com o texto da sinopse, sem títulos, comentários ou introduções.
+REGRAS GERAIS:
+1. Registre apenas fatos presentes no texto original — nunca invente, interprete além do texto nem continue a história.
+2. Preserve, com precisão absoluta: eventos decisivos e sua ordem cronológica; alianças, rivalidades e mudanças de relação entre personagens; itens ganhos, perdidos ou destruídos; mortes, ferimentos e condições permanentes; mudanças de cenário e de data/hora; promessas, segredos, dívidas e objetivos em aberto; nomes próprios grafados exatamente como aparecem.
+3. Escreva em terceira pessoa, no pretérito, com frases objetivas e sem floreios literários, em parágrafos coesos ou listas de tópicos.
+4. Seja rigorosamente conciso sem omitir nenhum fato exigido na Regra 2: elimine descrições atmosféricas, diálogos literais, redundâncias e rodeios, mantendo apenas o registro factual completo na menor extensão necessária.
+5. Responda SOMENTE com o texto final da sinopse, sem preâmbulos, títulos, comentários ou notas de revisão.
 ```
 
 ### `contents` (turno único `user`)
@@ -309,10 +311,11 @@ REGRAS:
 # CONTEXTO DO MUNDO (apenas referência; não resuma esta seção)
 <session.world_context ou "(sem contexto definido)">
 
-# TRECHO DA HISTÓRIA A SER CONDENSADO
+# TRECHO DA HISTÓRIA ORIGINAL
 <generated_text das páginas selecionadas no Corpus Passado>
 
-Escreva agora a sinopse factual densa do trecho acima.
+# TAREFA — GERAR SINOPSE FACTUAL DENSA
+Condense o trecho da história original acima em uma sinopse factual densa seguindo todas as regras.
 ```
 
 ---
@@ -323,21 +326,9 @@ Escreva agora a sinopse factual densa do trecho acima.
 - **Saída:** texto livre (sem `responseJsonSchema`), com timeout estendido de `300 s` (`COMPACTION_IDLE_TIMEOUT_MS`).
 - **Montador:** `buildCompactionRefineRequest` ([`src/ai/compaction.ts`](../src/ai/compaction.ts)).
 
-### `systemInstruction` (`COMPACTION_REFINE_SYSTEM_PROMPT`)
+### `systemInstruction`
 
-```text
-Você é o Auditor Editorial de uma história colaborativa literária.
-Sua tarefa é auditar e aprimorar uma SINOPSE FACTUAL preliminar contra o texto narrado original, corrigindo erros factuais e garantindo que nenhum fato relevante tenha ficado para trás.
-
-REGRAS:
-1. Registre apenas fatos presentes no texto original — nunca invente, interprete além do texto nem continue a história.
-2. Identifique e corrija quaisquer ERROS FACTUAIS da sinopse preliminar: alucinações (fatos que não ocorreram no texto), distorções de causa e efeito, trocas de quem fez ou disse o quê, inversões de ordem cronológica, estados incorretos de itens/personagens e grafias erradas de nomes próprios.
-3. Identifique e incorpore fatos omitidos ou incompletos conforme as prioridades: eventos decisivos e sua ordem cronológica; alianças, rivalidades e relações entre personagens; itens ganhos, perdidos ou destruídos; mortes, ferimentos e condições permanentes; mudanças de cenário e de tempo; promessas, segredos, dívidas e objetivos em aberto; nomes próprios grafados com fidelidade absoluta.
-4. Preserve as informações da sinopse preliminar que já estiverem fiéis ao texto original, integrando as correções e os detalhes que faltavam.
-5. Escreva em terceira pessoa, no pretérito, com frases objetivas, sem floreios literários, em parágrafos coesos ou listas de tópicos.
-6. Seja rigorosamente conciso: elimine redundâncias e rodeios para manter a sinopse densa e limpa.
-7. Responda SOMENTE com o texto final da sinopse corrigida, enriquecida e integrada, sem preâmbulos, comentários, notas de revisão ou títulos.
-```
+Idêntico ao `COMPACTION_SYSTEM_PROMPT` da seção 5 acima (para maximizar o reaproveitamento de prompt cache).
 
 ### `contents` (turno único `user`)
 
@@ -351,7 +342,10 @@ REGRAS:
 # SINOPSE ATUAL (para auditar, corrigir e enriquecer)
 <current_summary>
 
-Audite o trecho original contra a sinopse atual. Corrija quaisquer erros factuais ou distorções, incorpore os fatos ou detalhes relevantes que ficaram para trás e responda apenas com a sinopse final corrigida, enriquecida e integrada.
+# TAREFA — AUDITAR E ENRIQUECER A SINOPSE
+1. Identifique e corrija quaisquer ERROS FACTUAIS da sinopse atual: alucinações (fatos que não ocorreram no texto), distorções de causa e efeito, trocas de quem fez ou disse o quê, inversões de ordem cronológica, estados incorretos de itens/personagens e grafias erradas de nomes próprios.
+2. Identifique e incorpore fatos omitidos ou incompletos conforme as prioridades da Regra 2.
+3. Preserve as informações da sinopse atual que já estiverem fiéis ao texto original, integrando as correções e os detalhes que faltavam, e responda apenas com a sinopse final corrigida, enriquecida e integrada.
 ```
 
 ---
