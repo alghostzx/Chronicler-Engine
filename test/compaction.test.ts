@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import {
   appendChronicle,
   buildCompactionRefineRequest,
+  buildCompactionRequest,
   COMPACTION_REFINE_SYSTEM_PROMPT,
   COMPACTION_SYSTEM_PROMPT,
   splitAtPage,
@@ -83,11 +84,21 @@ describe('COMPACTION_SYSTEM_PROMPT', () => {
     expect(COMPACTION_SYSTEM_PROMPT).not.toContain('um oitavo');
   });
 
-  it('COMPACTION_REFINE_SYSTEM_PROMPT instrui correção de erros factuais, auditoria de omissões e integração', () => {
-    expect(COMPACTION_REFINE_SYSTEM_PROMPT).toContain('Auditor Editorial');
-    expect(COMPACTION_REFINE_SYSTEM_PROMPT).toContain('sinopse preliminar');
-    expect(COMPACTION_REFINE_SYSTEM_PROMPT).toContain('ERROS FACTUAIS');
-    expect(COMPACTION_REFINE_SYSTEM_PROMPT).toContain('Identifique e incorpore fatos omitidos');
+  it('compartilha o mesmo systemInstruction e prefixo de userText entre preview e refine (prompt caching)', () => {
+    expect(COMPACTION_REFINE_SYSTEM_PROMPT).toBe(COMPACTION_SYSTEM_PROMPT);
+    expect(COMPACTION_SYSTEM_PROMPT).toContain('Auditor Editorial');
+    const past = [blk(1, 20), blk(2, 30)];
+    const preview = buildCompactionRequest({ session: { world_context: 'Reino de Aldor' }, past });
+    const refine = buildCompactionRefineRequest({
+      session: { world_context: 'Reino de Aldor' },
+      past,
+      currentSummary: 'Sinopse inicial.',
+    });
+    expect(refine.systemInstruction).toBe(preview.systemInstruction);
+    const sharedPrefix = preview.userText.split('\n\n# TAREFA')[0]!;
+    expect(refine.userText.startsWith(sharedPrefix)).toBe(true);
+    expect(refine.userText).toContain('ERROS FACTUAIS');
+    expect(refine.userText).toContain('Identifique e incorpore fatos omitidos');
   });
 });
 

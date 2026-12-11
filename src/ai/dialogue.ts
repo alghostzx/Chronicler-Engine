@@ -230,6 +230,8 @@ export function buildNpcBrainRequest(input: {
   messages: (Pick<DialogueMessage, 'sender' | 'content'> & Partial<Pick<DialogueMessage, 'speaker_name'>>)[];
   npcName: string;
   hint?: string;
+  /** Quando `true`, desliga escrita de prompt cache (usado em chamadas single-turn / 1 NPC). */
+  disableCache?: boolean;
 }): GenerateRequest {
   const prefix = buildStoryPrefix(input.session, buildCorpus(input.precedingPages));
   const playerLabel = cleanSpeakerName(input.dialogue.player_name ?? undefined) ?? DEFAULT_PLAYER_LABEL;
@@ -253,6 +255,7 @@ export function buildNpcBrainRequest(input: {
         others.length > 0 ? ` (junto na roda com: ${others.join(', ')})` : ''
       }.\n${hintBlock}\n${BRAIN_PILLARS_INSTRUCTION}`,
     responseJsonSchema: NPC_BRAIN_SCHEMA,
+    disableCache: input.disableCache,
   };
 }
 
@@ -293,6 +296,7 @@ export function buildNpcBrainEditRequest(input: {
       `Seu papel é apenas atualizar o texto do cérebro existente, e não reescrevê-lo do zero. Mantenha a estrutura e o texto original intactos em tudo o que não precisar mudar para refletir a conversa até agora e a direção autoral abaixo.\n\n` +
       hintBlock,
     responseJsonSchema: NPC_BRAIN_EDIT_SCHEMA,
+    disableCache: true,
   };
 }
 

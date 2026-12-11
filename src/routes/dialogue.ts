@@ -315,6 +315,8 @@ export function registerDialogueRoutes(app: FastifyInstance, ctx: AppContext): v
               messages,
               npcName: entry.npc_name,
               hint: entry.hint,
+              // Com 1 NPC é chamada single-turn (evita +25% no Gemini 4); com 2+ NPCs o corpus bate cache (0.05x).
+              disableCache: entries.length <= 1,
             });
             let raw = '';
             for await (const fragment of gateway.streamGenerate(generateReq)) raw += fragment;
@@ -498,6 +500,7 @@ export function registerDialogueRoutes(app: FastifyInstance, ctx: AppContext): v
         messages: repos.dialogues.listMessages(dialogue.id),
         npcName,
         hint: req.body.hint,
+        disableCache: true,
       });
       let raw = '';
       try {

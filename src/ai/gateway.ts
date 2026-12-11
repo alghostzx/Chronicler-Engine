@@ -29,6 +29,11 @@ export interface GenerateRequest {
   signal?: AbortSignal;
   /** Tempo limite de inatividade por fragmento em ms (padrão: `GENERATION_IDLE_TIMEOUT_MS`). */
   idleTimeoutMs?: number;
+  /**
+   * Quando `true`, envia `cacheControl: { mode: "OFF" }` no corpo da requisição para desativar
+   * gravações pagas de prompt cache (1.25x nos modelos Gemini 4) em chamadas single-turn.
+   */
+  disableCache?: boolean;
 }
 
 /** Falha na geração (bloqueio de segurança, limite de tokens de saída, erro da API...). */
@@ -164,6 +169,7 @@ export class GeminiGatewayImpl implements GeminiGateway {
           ...(req.responseJsonSchema !== undefined
             ? { responseMimeType: 'application/json', responseJsonSchema: req.responseJsonSchema }
             : {}),
+          ...(req.disableCache ? { httpOptions: { extraBody: { cacheControl: { mode: 'OFF' } } } } : {}),
         },
       });
 
@@ -247,6 +253,7 @@ export class GeminiGatewayImpl implements GeminiGateway {
           ],
           response_format: { type: 'audio' },
           generation_config: { speech_config: [{ voice: req.voice }] },
+          cache_control: { mode: 'off' },
         } as never,
         { signal: req.signal, timeout_ms: SYNTHESIS_TIMEOUT_MS },
       )) as never;
