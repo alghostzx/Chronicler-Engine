@@ -955,27 +955,33 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
   // --- Doca de Ação ---------------------------------------------------------------------------------
   let dialogueInput = '';
   let dockTa: HTMLTextAreaElement | null = null;
-  const draftStatusEl = h('p', { class: 'hidden text-right text-[11px] leading-tight whitespace-nowrap text-muted', 'aria-live': 'polite', 'data-draft-status': 'idle' });
+  const DRAFT_BOX_BASE =
+    'w-0 min-w-full overflow-hidden text-ellipsis whitespace-nowrap rounded border border-line bg-main px-1 py-0.5 text-center text-[10px] leading-tight';
+  const draftStatusEl = h('div', { class: `${DRAFT_BOX_BASE} text-muted`, 'aria-live': 'polite', 'data-draft-status': 'idle' });
   const paintDraftStatus = (st: DraftStatus): void => {
     draftStatusEl.setAttribute('data-draft-status', st);
-    if (dlg || st === 'idle') {
+    if (dlg) {
       draftStatusEl.textContent = '';
       draftStatusEl.removeAttribute('title');
-      draftStatusEl.className = 'hidden text-right text-[11px] leading-tight whitespace-nowrap text-muted';
+      draftStatusEl.className = 'hidden';
       return;
     }
     if (st === 'saving') {
-      draftStatusEl.textContent = 'Salvando…';
+      draftStatusEl.textContent = 'Rascunho: 🔄';
       draftStatusEl.title = 'Salvando rascunho no servidor…';
-      draftStatusEl.className = 'text-right text-[11px] leading-tight whitespace-nowrap text-muted';
+      draftStatusEl.className = `${DRAFT_BOX_BASE} text-muted`;
     } else if (st === 'saved') {
-      draftStatusEl.textContent = 'Rascunho salvo';
+      draftStatusEl.textContent = 'Rascunho: 🆗';
       draftStatusEl.title = 'Rascunho salvo no servidor';
-      draftStatusEl.className = 'text-right text-[11px] leading-tight whitespace-nowrap text-muted';
-    } else {
-      draftStatusEl.textContent = 'Salvo local';
+      draftStatusEl.className = `${DRAFT_BOX_BASE} text-muted`;
+    } else if (st === 'error') {
+      draftStatusEl.textContent = 'Rascunho: ⚠️';
       draftStatusEl.title = 'Sem conexão — rascunho mantido neste navegador';
-      draftStatusEl.className = 'text-right text-[11px] leading-tight whitespace-nowrap text-hp-warn';
+      draftStatusEl.className = `${DRAFT_BOX_BASE} text-hp-warn`;
+    } else {
+      draftStatusEl.textContent = 'Rascunho: 🆕';
+      draftStatusEl.title = 'Sem rascunho salvo';
+      draftStatusEl.className = `${DRAFT_BOX_BASE} text-muted`;
     }
   };
   const draftSync = createDraftSync({
@@ -1119,7 +1125,7 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
         )
       : null;
 
-    const sendCol = h('div', { class: 'flex shrink-0 flex-col items-end justify-end gap-1' }, draftStatusEl, send);
+    const sendCol = h('div', { class: 'flex shrink-0 flex-col items-stretch justify-end gap-1' }, draftStatusEl, send);
     paintDraftStatus(draftSync.status);
     mount(
       dock,

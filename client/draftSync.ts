@@ -93,7 +93,7 @@ export function createDraftSync(opts: DraftSyncOptions): DraftSyncController {
   const pendingLocal = readPendingLocal(opts.sessionId);
   let currentValue = pendingLocal !== null ? pendingLocal : opts.serverDraft;
   let lastSyncedValue = opts.serverDraft;
-  let status: DraftStatus = 'idle';
+  let status: DraftStatus = currentValue.trim() === '' ? 'idle' : 'saved';
   let seq = 0;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let disposed = false;

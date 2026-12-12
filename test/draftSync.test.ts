@@ -41,7 +41,7 @@ describe('createDraftSync', () => {
     sync.dispose();
   });
 
-  it('usa o valor do servidor quando não há pendência local (sincronização entre aparelhos)', () => {
+  it('usa o valor do servidor quando não há pendência local (sincronização entre aparelhos) e inicia como saved', () => {
     const saveFn = vi.fn(async () => {});
     const sync = createDraftSync({
       sessionId: 'sess-2',
@@ -49,7 +49,7 @@ describe('createDraftSync', () => {
       saveFn,
     });
     expect(sync.value).toBe('Rascunho escrito no celular');
-    expect(sync.status).toBe('idle');
+    expect(sync.status).toBe('saved');
     expect(saveFn).not.toHaveBeenCalled();
     sync.dispose();
   });
