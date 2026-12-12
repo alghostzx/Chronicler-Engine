@@ -955,23 +955,27 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
   // --- Doca de Ação ---------------------------------------------------------------------------------
   let dialogueInput = '';
   let dockTa: HTMLTextAreaElement | null = null;
-  const draftStatusEl = h('p', { class: 'hidden text-xs text-muted', 'aria-live': 'polite', 'data-draft-status': 'idle' });
+  const draftStatusEl = h('p', { class: 'hidden text-right text-[11px] leading-tight whitespace-nowrap text-muted', 'aria-live': 'polite', 'data-draft-status': 'idle' });
   const paintDraftStatus = (st: DraftStatus): void => {
     draftStatusEl.setAttribute('data-draft-status', st);
     if (dlg || st === 'idle') {
       draftStatusEl.textContent = '';
-      draftStatusEl.className = 'hidden text-xs text-muted';
+      draftStatusEl.removeAttribute('title');
+      draftStatusEl.className = 'hidden text-right text-[11px] leading-tight whitespace-nowrap text-muted';
       return;
     }
     if (st === 'saving') {
-      draftStatusEl.textContent = 'Salvando rascunho…';
-      draftStatusEl.className = 'text-xs text-muted';
+      draftStatusEl.textContent = 'Salvando…';
+      draftStatusEl.title = 'Salvando rascunho no servidor…';
+      draftStatusEl.className = 'text-right text-[11px] leading-tight whitespace-nowrap text-muted';
     } else if (st === 'saved') {
       draftStatusEl.textContent = 'Rascunho salvo';
-      draftStatusEl.className = 'text-xs text-muted';
+      draftStatusEl.title = 'Rascunho salvo no servidor';
+      draftStatusEl.className = 'text-right text-[11px] leading-tight whitespace-nowrap text-muted';
     } else {
-      draftStatusEl.textContent = 'Sem conexão — rascunho mantido neste navegador';
-      draftStatusEl.className = 'text-xs text-hp-warn';
+      draftStatusEl.textContent = 'Salvo local';
+      draftStatusEl.title = 'Sem conexão — rascunho mantido neste navegador';
+      draftStatusEl.className = 'text-right text-[11px] leading-tight whitespace-nowrap text-hp-warn';
     }
   };
   const draftSync = createDraftSync({
@@ -1115,6 +1119,7 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
         )
       : null;
 
+    const sendCol = h('div', { class: 'flex shrink-0 flex-col items-end justify-end gap-1' }, draftStatusEl, send);
     paintDraftStatus(draftSync.status);
     mount(
       dock,
@@ -1123,8 +1128,7 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
         { class: 'mx-auto max-w-3xl space-y-2' },
         h('div', { class: 'dock-meta flex flex-wrap items-center gap-x-3 gap-y-2' }, h('div', { class: 'min-w-[16rem] flex-1' }, hpBar()), compact),
         dialogueBar,
-        h('div', { class: 'flex gap-2' }, ta, send, passBtn),
-        draftStatusEl,
+        h('div', { class: 'flex gap-2' }, ta, sendCol, passBtn),
       ),
     );
     // Preserva foco e cursor quando a doca é reconstruída (ex.: HP recalculado enquanto o jogador digita).
