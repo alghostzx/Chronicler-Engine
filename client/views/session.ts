@@ -37,6 +37,7 @@ import { icon } from '../icons';
 import { applyTheme } from '../theme';
 import { createModeControl, createThemeControl, iconButton } from '../controls';
 import { createDraftSync, type DraftStatus } from '../draftSync';
+import { captureSendOrigin, launchSendSpark, type SendOrigin } from '../sendAnimation';
 import { pageCard, pageHeader } from '../pageCard';
 import { openCompaction } from './compaction';
 import { createDrawer } from './drawer';
@@ -817,7 +818,7 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
 
     return h(
       'section',
-      { class: 'card border-accent font-sans text-base', 'aria-label': `${redoing ? 'Refazendo diálogo' : 'Diálogo'} com ${d.dialogue.npc_name}` },
+      { class: 'card border-accent font-sans text-base', 'data-dialogue-card': 'true', 'aria-label': `${redoing ? 'Refazendo diálogo' : 'Diálogo'} com ${d.dialogue.npc_name}` },
       h(
         'div',
         { class: 'mb-3 flex flex-wrap items-center justify-between gap-2' },
@@ -990,6 +991,9 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
 
   // --- Doca de Ação ---------------------------------------------------------------------------------
   let dialogueInput = '';
+  /** Enquanto um turno narrativo está em voo, a caixa esvazia visualmente sem apagar o rascunho até confirmar sucesso. */
+  let narrativeInFlight = false;
+  let restorePulse = false;
   let dockTa: HTMLTextAreaElement | null = null;
   const DRAFT_BOX_BASE =
     'tip tip-up tip-start inline-flex h-10 w-10 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-lg border border-line bg-panel p-0 cursor-default focus-visible:border-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent';
@@ -1089,7 +1093,7 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
       h('textarea', {
         class: 'composer-ta min-h-[3.25rem] font-reading',
         rows: '2',
-        value: inDialogue ? dialogueInput : draftSync.value,
+        value: inDialogue ? dialogueInput : narrativeInFlight ? '' : draftSync.value,
         disabled: busy || (inDialogue && (dlg!.waiting || setupPending)),
         'aria-label': inDialogue ? 'Sua fala' : 'Instrução para o Narrador',
         placeholder: preparingDialogue
@@ -1257,9 +1261,11 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
 
     paintDraftStatus(draftSync.status);
     drawer.refreshIndex();
+    const composerClass = restorePulse ? 'composer composer-restore-pulse' : 'composer';
+    restorePulse = false;
     mount(
       dock,
-      h('div', { class: 'mx-auto max-w-3xl space-y-2' }, bannerRow, h('div', { class: 'composer' }, ta, toolbarEl)),
+      h('div', { class: 'mx-auto max-w-3xl space-y-2' }, bannerRow, h('div', { class: composerClass }, ta, toolbarEl)),
     );
     // Preserva foco e cursor quando a doca é reconstruída (ex.: HP recalculado enquanto o jogador digita).
     if (hadFocus) {
@@ -1273,7 +1279,7 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
 
   // --- Ações ----------------------------------------------------------------------------------------
   /** Executa um turno narrativo (SSE). Retorna true se uma página foi persistida. */
-  async function runTurn(url: string, body: unknown, replaceId?: string, keepLater = false): Promise<boolean> {
+  async function runTurn(url: string, body: unknown, replaceId?: string, keepLater = false, sparkOrigin?: SendOrigin | null): Promise<boolean> {
     if (busy) return false;
     controller = new AbortController();
     const isDialogueNarration = url.endsWith('/conclude') || url.endsWith('/narrate-dialogue');
@@ -1287,6 +1293,9 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
     ghostStatusEl = null;
     setBusy(true);
     renderTome(true);
+    if (sparkOrigin) {
+      launchSendSpark(sparkOrigin, ghostTextEl ?? ghostStatusEl ?? tomePage);
+    }
 
     let gotPage = false;
     let newDialogue = false;
@@ -1367,16 +1376,24 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
     if (dlg) {
       const text = dialogueInput.trim();
       if (text === '') return;
-      await sendDialogueMessage(text);
+      const origin = captureSendOrigin(dockTa);
+      const savedInput = dialogueInput;
+      dialogueInput = '';
+      await sendDialogueMessage(text, origin, savedInput);
       return;
     }
     const text = draftSync.value.trim();
     if (text === '') return;
-    const ok = await runTurn(`/api/sessions/${sessionId}/narrative/next`, { player_instruction: text });
+    const origin = captureSendOrigin(dockTa);
+    narrativeInFlight = true;
+    const ok = await runTurn(`/api/sessions/${sessionId}/narrative/next`, { player_instruction: text }, undefined, false, origin);
+    narrativeInFlight = false;
     if (ok) {
       draftSync.clearConfirmed();
-      renderDock();
+    } else {
+      restorePulse = true;
     }
+    if (!disposed) renderDock();
   }
 
   function openRegenerate(b: Page): void {
@@ -1483,17 +1500,27 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
   }
 
   // --- Diálogo ----------------------------------------------------------------------------------------
-  async function runDialogueRound(payload: { message?: string; pass_turn?: boolean; retry_pending?: boolean }): Promise<void> {
+  async function runDialogueRound(
+    payload: { message?: string; pass_turn?: boolean; retry_pending?: boolean },
+    sparkOrigin?: SendOrigin | null,
+    restoreOnFailure?: string,
+  ): Promise<void> {
     if (!dlg || dlg.waiting) return;
     const state = dlg;
     state.waiting = true;
     state.respondingNpc = null;
     state.lastError = null;
+    let playerTurnAccepted = false;
     renderTome(true);
     renderDock();
+    if (sparkOrigin) {
+      const dlgEl = tomePage.querySelector<HTMLElement>('[data-dialogue-card]') ?? tomePage;
+      launchSendSpark(sparkOrigin, dlgEl);
+    }
     try {
       await streamDialogueRound(state.dialogue.id, payload, {
         onPlayerTurn: (playerMsg) => {
+          playerTurnAccepted = true;
           state.messages = [...state.messages, playerMsg];
           if (payload.message !== undefined) dialogueInput = '';
           if (!disposed) {
@@ -1535,13 +1562,17 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
     }
     state.waiting = false;
     state.respondingNpc = null;
+    if (restoreOnFailure !== undefined && !playerTurnAccepted) {
+      dialogueInput = restoreOnFailure;
+      restorePulse = true;
+    }
     if (disposed) return;
     renderTome(true);
     renderDock();
   }
 
-  async function sendDialogueMessage(text: string): Promise<void> {
-    await runDialogueRound({ message: text });
+  async function sendDialogueMessage(text: string, sparkOrigin?: SendOrigin | null, restoreOnFailure?: string): Promise<void> {
+    await runDialogueRound({ message: text }, sparkOrigin, restoreOnFailure);
   }
 
   async function passDialogueTurn(): Promise<void> {
