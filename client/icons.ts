@@ -201,6 +201,20 @@ const ICONS = {
       },
     ],
   ],
+  /** Enviar / Falar (seta para cima). */
+  sendUp: [
+    ['path', { d: 'M12 19V5' }],
+    ['path', { d: 'm5 12 7-7 7 7' }],
+  ],
+  /** Restaurar padrão / desfazer (seta curva para trás). */
+  undo: [
+    ['path', { d: 'M3 7v6h6' }],
+    ['path', { d: 'M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13' }],
+  ],
+  /** Revisar / enriquecer com IA (brilhos). */
+  sparkles: [
+    ['path', { d: 'M12 3 9.5 9.5 3 12l6.5 2.5L12 21l2.5-6.5L21 12l-6.5-2.5Z' }],
+  ],
 } satisfies Record<string, Shape[]>;
 
 export type IconName = keyof typeof ICONS;

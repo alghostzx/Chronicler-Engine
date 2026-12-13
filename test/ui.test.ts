@@ -29,8 +29,11 @@ async function waitFor<T>(fn: () => T | null | undefined | false, what: string, 
 }
 
 const buttons = () => Array.from(document.querySelectorAll('button'));
-const button = (label: string | RegExp) =>
-  buttons().find((b) => (typeof label === 'string' ? b.textContent === label : label.test(b.textContent ?? '')));
+const button = (label: string | RegExp) => {
+  const all = buttons();
+  const match = (s: string) => (typeof label === 'string' ? s === label : label.test(s));
+  return all.find((b) => match(b.textContent ?? '')) ?? all.find((b) => match(b.getAttribute('aria-label') ?? ''));
+};
 const byLabel = (label: string) => document.querySelector<HTMLElement>(`[aria-label="${label}"]`);
 /** Abre um menu de ícone (tema/modo) e escolhe uma opção pelo texto. */
 function chooseOption(control: string, option: string): void {
@@ -855,7 +858,7 @@ describe('UI — sessão', () => {
     await waitFor(() => byLabel('Cérebro de Mercador'), 'chip do Mercador');
     expect(gateway.requests.at(-1)!.userText).toContain('Ofereça um pouco do seu suco durante a conversa.');
     expect(byLabel('Personagem no diálogo')).toBeTruthy();
-    expect(button('Passar a vez')!.title).toContain('deixar Mercador falar ou reagir');
+    expect(button('Passar a vez')!.getAttribute('data-tip')).toContain('deixar Mercador');
 
     // Abre o cérebro do Mercador, usa "Editar cérebro com IA" preservando a base e salva
     click(byLabel('Cérebro de Mercador')!);
@@ -891,7 +894,7 @@ describe('UI — sessão', () => {
     await waitFor(() => byLabel('Cérebro de Guarda') && !document.querySelector('[role=dialog]'), 'Guarda adicionado');
     expect(text()).toContain('Mercador e Guarda');
     expect(byLabel('Personagens no diálogo')).toBeTruthy();
-    expect(button('Passar a vez')!.title).toContain('deixar os personagens conversarem ou reagirem');
+    expect(button('Passar a vez')!.getAttribute('data-tip')).toContain('deixar os personagens conversarem');
 
     // Usa o botão "Passar a vez" para ouvir os dois NPCs conversarem na rodada (e um sinaliza fim)
     gateway.queue(

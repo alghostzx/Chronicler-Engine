@@ -334,6 +334,19 @@
   .input {
     @apply w-full min-w-0 max-w-full rounded border border-line bg-main px-3 py-2 text-ink placeholder:text-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent;
   }
+  /* Compositor unificado (caixa de texto + barra de ações integrada na base). */
+  .composer {
+    @apply flex w-full min-w-0 flex-col rounded-xl border border-line bg-main transition focus-within:border-accent focus-within:ring-1 focus-within:ring-accent;
+  }
+  .composer-ta {
+    @apply w-full min-w-0 max-w-full resize-none border-0 bg-transparent px-3.5 pt-3 pb-1.5 text-ink placeholder:text-muted focus:outline-none focus:ring-0 disabled:cursor-not-allowed disabled:opacity-60;
+  }
+  .composer-bar {
+    @apply flex items-center justify-between gap-2 px-2.5 pt-1 pb-2;
+  }
+  .composer-bar-sep {
+    @apply border-t border-line pt-2;
+  }
   .card {
     @apply rounded-lg border border-line bg-panel p-4;
   }
