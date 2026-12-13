@@ -4,6 +4,7 @@ import { buildStoryMarkdown, contentDisposition, type ExportScope } from '../exp
 import { DEFAULT_SYSTEM_RULES } from '../prompts/narrator.js';
 import { idParams, requireSession as getSession } from './common.js';
 import { publicDialogue } from './dialogue.js';
+import { getHpAlertPercent } from './settings.js';
 
 export const THEMES = ['medieval', 'cyberpunk', 'pos-apocaliptico', 'contemporaneo', 'aventura'] as const;
 
@@ -66,6 +67,7 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: AppContext): vo
       archived_pages: repos.pages.listArchivedIndex(session.id),
       active_dialogue: active ? publicDialogue(active, repos.dialogues.listParticipants(active.id)) : null,
       tts_enabled: ctx.audio.getSettings().enabled,
+      hp_alert_percent: getHpAlertPercent((k) => repos.settings.get(k)),
     };
   });
 
