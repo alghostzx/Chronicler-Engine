@@ -8,24 +8,17 @@ import {
   type DialogueMessage,
   type DialogueParticipant,
   type SessionDetail,
-  type ThemeId,
   type TokenInfo,
   type Session,
 } from '../api';
-import { downloadStoryMarkdown, type ExportScope } from '../download';
 import {
   autoGrow,
   confirmModal,
   countPages,
   focusFieldOnDesktop,
-  formatActionLine,
-  formatNumber,
   h,
   mount,
-  openModal,
   paragraphs,
-  splitDialogueSegments,
-  syncAutoGrow,
   toast,
 } from '../dom';
 import { audioPlayer } from '../audioPlayer';
@@ -36,46 +29,16 @@ import { createPlayerBar } from '../playerBar';
 import { icon } from '../icons';
 import { applyTheme } from '../theme';
 import { createModeControl, createThemeControl, iconButton } from '../controls';
-import { createDraftSync, type DraftStatus } from '../draftSync';
+import { createDraftSync } from '../draftSync';
 import { captureSendOrigin, launchSendSpark, type SendOrigin } from '../sendAnimation';
 import { pageCard, pageHeader } from '../pageCard';
 import { openCompaction } from './compaction';
 import { createDrawer } from './drawer';
-
-interface DialogueState {
-  dialogue: Dialogue;
-  messages: DialogueMessage[];
-  /** O NPC sinalizou que quer encerrar (`npc_wants_to_end`): destaca o botão de encerrar. */
-  wantsEnd: boolean;
-  /** Aguardando a resposta do NPC. */
-  waiting: boolean;
-  /** Nome do NPC que está formulando sua resposta no momento (turno a turno). */
-  respondingNpc?: string | null;
-  /** Índice (1-based) do NPC respondendo agora. */
-  respondingIndex?: number;
-  /** Total de NPCs na fila da rodada atual. */
-  respondingTotal?: number;
-  /** Última mensagem de erro do turno que falhou (exibida no banner de Tentar novamente). */
-  lastError?: string | null;
-}
-
-interface Ghost {
-  text: string;
-  /** Mensagem de progresso da etapa atual (ex.: escrevendo prosa, gerando cérebros dos NPCs, narrando diálogo). */
-  status: string;
-  /** Quando `true`, o texto do Narrador já terminou de ser escrito e o backend está preparando os cérebros do Modo Diálogo. */
-  preparingDialogue?: boolean;
-  /** Nomes dos personagens do diálogo em preparação, em ordem de turno. */
-  dialogueNpcs?: string[];
-  /** Índice (1-based) do personagem cujo cérebro está sendo gerado agora. */
-  brainIndex?: number;
-  /** Total de personagens cujos cérebros serão gerados. */
-  brainTotal?: number;
-  /** Página sendo regenerada (o fantasma ocupa o seu lugar); undefined = nova página no fim. */
-  replaceId?: string;
-  /** A página substituída não descarta as seguintes (narrar um diálogo cru): nada é esmaecido. */
-  keepLater?: boolean;
-}
+import { renderDialogueCard } from './session/dialogueCard';
+import { createDraftStatusWidget, renderDockView } from './session/dock';
+import { openExportModal, openRegenerateModal } from './session/modals';
+import { openAddParticipantModal, openParticipantModal } from './session/participantModals';
+import type { BrainSetupDraft, DialogueState, Ghost } from './session/types';
 
 /**
  * Tela da sessão: Tome Interativo (uma folha por página), Gaveta de Contexto e Doca de Ação
@@ -106,11 +69,7 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
   let busy = false;
   let ghost: Ghost | null = null;
   let dlg: DialogueState | null = null;
-  let brainSetupDraft: {
-    dialogueId: string;
-    items: { npc_name: string; hint: string }[];
-    generating: boolean;
-  } | null = null;
+  let brainSetupDraft: BrainSetupDraft | null = null;
   let editingId: string | null = null;
   let drawerOpen = false;
   let controller: AbortController | null = null;
@@ -125,6 +84,7 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
   const tomePage = h('article', { class: 'mx-auto max-w-3xl space-y-6 px-3 py-6 font-reading text-lg text-ink sm:px-5 sm:py-8 prose-tome-host' });
   tomeScroll.appendChild(tomePage);
   const dock = h('footer', { class: 'shrink-0 border-t border-line bg-panel px-4 py-3' });
+
   // Reprodução contínua (botão "Reproduzir a partir daqui"). O player (de uma página ou do modo
   // contínuo) fica numa barra fixa entre o Tome e a Doca.
   const continuous = new ContinuousPlayback(audioPlayer, {
@@ -215,51 +175,7 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
 
   const drawerBtn = iconButton({ icon: 'panel', label: 'Contexto da sessão', tip: 'Mostrar ou ocultar o contexto (mundo, personagens e crônica)', align: 'end', onClick: () => toggleDrawer() });
   drawerBtn.setAttribute('aria-expanded', 'false');
-  const exportBtn = iconButton({ icon: 'download', label: 'Salvar em Markdown', tip: 'Salvar a crônica como arquivo Markdown (.md)', align: 'end', onClick: () => openExport() });
-
-  function openExport(): void {
-    const archived = detail.archives.reduce((n, x) => n + (x.covered_page_end_index - x.covered_page_start_index + 1), 0);
-    const active = detail.pages.length;
-    const scopes: { id: ExportScope; label: string; hint: string; disabled?: boolean }[] = [
-      { id: 'all', label: 'Crônica completa', hint: `${countPages(active + archived)} (Tome e volumes)` },
-      { id: 'active', label: 'Só o que está no Tome', hint: countPages(active) },
-      { id: 'archived', label: 'Só as páginas já em volumes', hint: archived > 0 ? countPages(archived) : 'nenhum volume ainda', disabled: archived === 0 },
-    ];
-    const radios = scopes.map((s) =>
-      h(
-        'label',
-        { class: `flex items-center text-sm ${s.disabled ? 'text-muted' : 'text-ink'}` },
-        h('input', { type: 'radio', name: 'export-scope', value: s.id, class: 'mr-2', checked: s.id === 'all', disabled: s.disabled }),
-        h('span', null, s.label, h('span', { class: 'ml-2 text-xs text-muted' }, s.hint)),
-      ),
-    );
-    const withContext = h('input', { type: 'checkbox', id: 'export-context', class: 'mr-2' });
-    const go = h('button', { class: 'btn btn-primary', type: 'button' }, 'Baixar arquivo .md');
-    const modal = openModal(
-      'Salvar crônica em Markdown',
-      h(
-        'div',
-        { class: 'space-y-3' },
-        h('p', { class: 'text-sm text-muted' }, 'O arquivo contém o título e a prosa das páginas, separadas por “---”. As páginas já resumidas em volumes continuam disponíveis. Suas instruções (prompts) não são incluídas.'),
-        h('fieldset', { class: 'space-y-1' }, h('legend', { class: 'label' }, 'O que salvar'), ...radios),
-        h('label', { class: 'flex items-center text-sm text-ink', for: 'export-context' }, withContext, 'Incluir o mundo, os personagens e as sinopses dos volumes'),
-        h('div', { class: 'flex justify-end gap-2' }, h('button', { class: 'btn', type: 'button', onClick: () => modal.close() }, 'Cancelar'), go),
-      ),
-    );
-    go.addEventListener('click', async () => {
-      go.disabled = true;
-      try {
-        const chosen = modal.body.querySelector<HTMLInputElement>('input[name="export-scope"]:checked');
-        const scope = (chosen?.value ?? 'all') as ExportScope;
-        const name = await downloadStoryMarkdown(sessionId, { includeContext: withContext.checked, scope });
-        toast(`Arquivo “${name}” gerado.`, 'success');
-        modal.close();
-      } catch (err) {
-        go.disabled = false;
-        toast((err as Error).message, 'error');
-      }
-    });
-  }
+  const exportBtn = iconButton({ icon: 'download', label: 'Salvar em Markdown', tip: 'Salvar a crônica como arquivo Markdown (.md)', align: 'end', onClick: () => openExportModal(sessionId, detail) });
 
   function toggleDrawer(): void {
     drawerOpen = !drawerOpen;
@@ -437,7 +353,10 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
         editingId = b.id;
         renderTome(false);
       },
-      onEditPrompt: () => openRegenerate(b),
+      onEditPrompt: () =>
+        openRegenerateModal(b, laterCount, (instruction, confirmTruncate) => {
+          void runTurn(`/api/narrative/pages/${b.id}/regenerate`, { player_instruction: instruction, confirm_truncate: confirmTruncate }, b.id);
+        }),
       onRedoDialogue: () => void redoDialogue(b, laterCount),
       onNarrateDialogue: () => void narrateDialogue(b),
       replacing: dlg?.dialogue.redo_page_id === b.id,
@@ -531,7 +450,7 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
     return parts.length === 0 || parts.some((p) => !p.dynamic_system_prompt || p.dynamic_system_prompt.trim() === '');
   }
 
-  function ensureBrainSetupDraft() {
+  function ensureBrainSetupDraft(): BrainSetupDraft | null {
     if (!dlg) {
       brainSetupDraft = null;
       return null;
@@ -589,361 +508,33 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
     }
   }
 
-  function dialogueCard(): HTMLElement | null {
-    if (ghost?.preparingDialogue) {
-      const npcs = ghost.dialogueNpcs ?? [];
-      const currentIdx = (ghost.brainIndex ?? 1) - 1;
-      const headerNames = npcs.length > 0 ? npcs.join(', ') : '';
-      return h(
-        'section',
-        {
-          class: 'card border-accent font-sans text-base',
-          'data-dialogue-loading': 'true',
-          'aria-live': 'polite',
-          'aria-label': 'Preparando Modo Diálogo',
-        },
-        h(
-          'div',
-          { class: 'mb-3 flex flex-wrap items-center justify-between gap-2' },
-          h(
-            'h3',
-            { class: 'font-display text-sm uppercase tracking-wider text-accent' },
-            headerNames ? `Preparando Diálogo — ${headerNames}` : 'Preparando Diálogo',
-          ),
-          npcs.length > 0
-            ? h(
-                'div',
-                { class: 'flex flex-wrap items-center gap-1.5' },
-                ...npcs.map((name, idx) => {
-                  const done = idx < currentIdx;
-                  const active = idx === currentIdx;
-                  return h(
-                    'span',
-                    {
-                      class: `inline-flex items-center gap-1.5 rounded border px-2.5 py-1 text-xs ${
-                        active
-                          ? 'border-accent text-accent font-semibold'
-                          : done
-                            ? 'border-line text-ink'
-                            : 'border-line text-muted opacity-60'
-                      }`,
-                    },
-                    active ? icon('loader', 12) : done ? '✓' : '🧠',
-                    name,
-                  );
-                }),
-              )
-            : null,
-        ),
-        h(
-          'div',
-          { class: 'flex items-center gap-2.5 text-sm text-accent' },
-          icon('loader', 16),
-          h('span', null, ghost.status),
-        ),
-        h(
-          'p',
-          { class: 'mt-1.5 text-xs text-muted' },
-          npcs.length > 1
-            ? 'Construindo os 6 pilares psicológicos de cada personagem com base na cena recém-escrita…'
-            : 'Construindo os 6 pilares psicológicos do personagem com base na cena recém-escrita…',
-        ),
-      );
-    }
-    if (!dlg || ghost) return null; // enquanto o Narrador escreve a página, o fantasma ocupa o lugar da conversa
-    const d = dlg;
-    const redoing = redoTarget();
-    if (needsBrainSetup()) {
-      const draft = ensureBrainSetupDraft()!;
-      const locked = busy || draft.generating;
-      return h(
-        'section',
-        {
-          class: 'card border-accent font-sans text-base',
-          'data-dialogue-setup': 'true',
-          'aria-label': `Preparar diálogo com ${d.dialogue.npc_name}`,
-        },
-        h(
-          'div',
-          { class: 'mb-3 flex flex-wrap items-center justify-between gap-2' },
-          h(
-            'h3',
-            { class: 'font-display text-sm uppercase tracking-wider text-accent' },
-            'Preparar Modo Diálogo — Direção Autoral',
-          ),
-          h(
-            'button',
-            {
-              class: 'btn px-2.5 py-1 text-xs',
-              type: 'button',
-              disabled: locked,
-              title: 'Adicionar outro personagem à conversa antes de gerar os cérebros',
-              'aria-label': 'Adicionar personagem ao diálogo',
-              onClick: () => {
-                draft.items.push({ npc_name: '', hint: '' });
-                renderTome(false);
-              },
-            },
-            '+ Personagem',
-          ),
-        ),
-        h(
-          'p',
-          { class: 'mb-3 text-sm text-muted' },
-          'Opcional: escreva uma direção autoral para guiar cada personagem nesta cena (ou deixe em branco), ajuste quem participa e clique em “Gerar cérebros e iniciar diálogo”.',
-        ),
-        h(
-          'div',
-          { class: 'space-y-3' },
-          ...draft.items.map((item, idx) => {
-            const nameInput = h('input', {
-              class: 'input flex-1 text-sm',
-              type: 'text',
-              value: item.npc_name,
-              disabled: locked,
-              placeholder: 'Nome do personagem (ex.: Elena)…',
-              'aria-label': `Nome do personagem ${idx + 1}`,
-            });
-            const hintTa = autoGrow(
-              h('textarea', {
-                class: 'input min-h-[2.375rem] w-full resize-y text-sm leading-5',
-                rows: '1',
-                value: item.hint,
-                disabled: locked,
-                placeholder: `Direção autoral opcional para ${item.npc_name || 'este personagem'} (ex.: ofereça um pouco do seu suco no meio da conversa)…`,
-                'aria-label': item.npc_name
-                  ? `Direção autoral de ${item.npc_name}`
-                  : `Direção autoral do personagem ${idx + 1}`,
-              }),
-            );
-            nameInput.addEventListener('input', () => {
-              item.npc_name = nameInput.value;
-              hintTa.setAttribute(
-                'aria-label',
-                item.npc_name.trim()
-                  ? `Direção autoral de ${item.npc_name.trim()}`
-                  : `Direção autoral do personagem ${idx + 1}`,
-              );
-            });
-            hintTa.addEventListener('input', () => {
-              item.hint = hintTa.value;
-            });
-            const removeBtn =
-              draft.items.length > 1
-                ? h(
-                    'button',
-                    {
-                      class: 'btn btn-danger px-2.5 py-1 text-xs',
-                      type: 'button',
-                      disabled: locked,
-                      'aria-label': `Remover ${item.npc_name || `personagem ${idx + 1}`}`,
-                      onClick: () => {
-                        draft.items.splice(idx, 1);
-                        renderTome(false);
-                      },
-                    },
-                    'Remover',
-                  )
-                : null;
-            return h(
-              'div',
-              { class: 'space-y-2 rounded border border-line bg-main p-3' },
-              h(
-                'div',
-                { class: 'flex items-center gap-2' },
-                h('span', { class: 'font-display text-xs uppercase tracking-wider text-accent' }, `Personagem ${idx + 1}`),
-                nameInput,
-                removeBtn,
-              ),
-              hintTa,
-            );
-          }),
-        ),
-        draft.generating
-          ? h(
-              'p',
-              {
-                class: 'mt-3 flex items-center gap-2 text-sm text-accent',
-                'data-dialogue-loading': 'true',
-                'aria-live': 'polite',
-              },
-              icon('loader', 14),
-              'Analisando a história e gerando os 6 pilares do cérebro de cada personagem…',
-            )
-          : null,
-        h(
-          'div',
-          { class: 'mt-4 flex flex-wrap justify-end gap-2' },
-          h(
-            'button',
-            {
-              class: 'btn btn-danger',
-              type: 'button',
-              disabled: locked,
-              onClick: () => void cancelDialogue(),
-            },
-            'Cancelar diálogo',
-          ),
-          h(
-            'button',
-            {
-              class: 'btn btn-primary',
-              type: 'button',
-              disabled: locked,
-              onClick: () => void prepareDialogueBrains(),
-            },
-            draft.generating ? 'Gerando cérebros…' : 'Gerar cérebros e iniciar diálogo',
-          ),
-        ),
-      );
-    }
-    const playerLabel = d.dialogue.player_name ?? 'Protagonista';
-    const participants = d.dialogue.participants ?? [];
-    const multi = participants.length > 1 || d.dialogue.npc_name.includes(' e ');
-    const controlsDisabled = busy || d.waiting;
+  function handleOpenParticipant(p: DialogueParticipant): void {
+    if (!dlg) return;
+    const dId = dlg.dialogue.id;
+    openParticipantModal(p, {
+      dialogueId: dId,
+      canRemove: (dlg.dialogue.participants?.length ?? 0) > 1,
+      onUpdated: (dialogue, messages) => {
+        if (dlg && dlg.dialogue.id === dId) {
+          dlg.dialogue = dialogue;
+          if (messages) dlg.messages = messages;
+          renderTome(false);
+          renderDock();
+        }
+      },
+    });
+  }
 
-    // Cores sequenciais da conversa (não persistidas): jogador = 1, NPCs = 2..6 (ciclando só entre 2..6).
-    const npcColorMap = new Map<string, number>();
-    const assignNpcSlot = (name: string): number => {
-      const existing = npcColorMap.get(name);
-      if (existing !== undefined) return existing;
-      const slot = (npcColorMap.size % 5) + 2;
-      npcColorMap.set(name, slot);
-      return slot;
-    };
-    for (const p of participants) assignNpcSlot(p.npc_name);
-    for (const m of d.messages) {
-      if (m.sender === 'npc') assignNpcSlot(m.speaker_name || d.dialogue.npc_name);
-    }
-
-    return h(
-      'section',
-      { class: 'card border-accent font-sans text-base', 'data-dialogue-card': 'true', 'aria-label': `${redoing ? 'Refazendo diálogo' : 'Diálogo'} com ${d.dialogue.npc_name}` },
-      h(
-        'div',
-        { class: 'mb-3 flex flex-wrap items-center justify-between gap-2' },
-        h('h3', { class: 'font-display text-sm uppercase tracking-wider text-accent' }, `${redoing ? 'Refazendo diálogo' : 'Diálogo'} — ${d.dialogue.npc_name}`),
-        h(
-          'div',
-          { class: 'flex flex-wrap items-center gap-1.5', 'aria-label': multi ? 'Personagens no diálogo' : 'Personagem no diálogo' },
-          ...participants.map((p) => {
-            const slot = assignNpcSlot(p.npc_name);
-            return h(
-              'button',
-              {
-                class: 'btn px-2.5 py-1 text-xs',
-                type: 'button',
-                disabled: controlsDisabled,
-                title: `Ver e editar o cérebro de ${p.npc_name}`,
-                'aria-label': `Cérebro de ${p.npc_name}`,
-                'data-speaker-color': String(slot),
-                onClick: () => openParticipantModal(p),
-              },
-              h('span', {
-                class: 'dialogue-speaker-dot',
-                style: `background: var(--speaker-${slot})`,
-                'aria-hidden': 'true',
-              }),
-              `🧠 ${p.npc_name}`,
-            );
-          }),
-          h(
-            'button',
-            {
-              class: 'btn px-2.5 py-1 text-xs',
-              type: 'button',
-              disabled: controlsDisabled,
-              title: 'Adicionar outro personagem à conversa',
-              'aria-label': 'Adicionar personagem ao diálogo',
-              onClick: () => openAddParticipantModal(),
-            },
-            '+ Personagem',
-          ),
-        ),
-      ),
-      redoing ? h('p', { class: 'mb-3 text-xs text-muted' }, `A página ${redoing.order_index} só é substituída quando você encerrar este novo diálogo. Descartar mantém tudo como estava.`) : null,
-      d.messages.length === 0 ? h('p', { class: 'text-sm text-muted' }, `Diga algo a ${d.dialogue.npc_name} (ou use {ação} entre chaves) para começar a conversa, ou passe a vez.`) : null,
-      h(
-        'div',
-        { class: 'space-y-2' },
-        ...d.messages.flatMap((m) => {
-          const isPlayer = m.sender === 'player';
-          const speaker = isPlayer ? playerLabel : m.speaker_name || d.dialogue.npc_name;
-          const slot = isPlayer ? 1 : assignNpcSlot(speaker);
-          const colorVar = `var(--speaker-${slot})`;
-          const segments = splitDialogueSegments(m.content);
-          const lines = segments.map((seg) => {
-            if (seg.kind === 'action') {
-              return h(
-                'p',
-                {
-                  class: 'border-l-2 pl-2.5 text-sm italic text-muted',
-                  style: `border-left-color: ${colorVar}`,
-                  'data-dialogue-action': 'true',
-                  'data-speaker-color': String(slot),
-                },
-                formatActionLine(speaker, seg.text),
-              );
-            }
-            return h(
-              'p',
-              { class: 'text-ink' },
-              h('strong', { style: `color: ${colorVar}`, 'data-speaker-color': String(slot) }, `${speaker}: `),
-              seg.text,
-            );
-          });
-          if (isPlayer) {
-            return [h('div', { class: 'dialogue-turn-player', 'data-dialogue-turn': 'player' }, ...lines)];
-          }
-          return lines;
-        }),
-        d.waiting
-          ? h(
-              'p',
-              {
-                class: 'flex items-center gap-2 text-sm text-accent',
-                'data-dialogue-status': 'waiting',
-                'aria-live': 'polite',
-              },
-              icon('loader', 14),
-              d.respondingNpc
-                ? (d.respondingTotal ?? 1) > 1
-                  ? `${d.respondingNpc} está respondendo (${d.respondingIndex ?? 1} de ${d.respondingTotal})…`
-                  : `${d.respondingNpc} está respondendo…`
-                : multi
-                  ? `${d.dialogue.npc_name} estão respondendo (${participants.map((p) => p.npc_name).join(' → ')})…`
-                  : `${d.dialogue.npc_name} está respondendo…`,
-            )
-          : d.dialogue.pending_participant_id
-            ? (() => {
-                const pendingName =
-                  d.dialogue.pending_npc_name ||
-                  participants.find((p) => p.id === d.dialogue.pending_participant_id)?.npc_name ||
-                  d.dialogue.npc_name;
-                return h(
-                  'div',
-                  {
-                    class:
-                      'mt-2 flex flex-wrap items-center justify-between gap-2 rounded border border-hp-low bg-main px-3 py-2 text-xs text-hp-low',
-                    'data-dialogue-retry': 'true',
-                  },
-                  h('span', null, d.lastError || `O turno de ${pendingName} falhou e aguarda nova tentativa.`),
-                  h(
-                    'button',
-                    {
-                      class: 'btn btn-primary px-3 py-1 text-xs',
-                      type: 'button',
-                      disabled: controlsDisabled,
-                      'aria-label': 'Tentar novamente',
-                      onClick: () => void retryDialogueTurn(),
-                    },
-                    `Tentar novamente (${pendingName})`,
-                  ),
-                );
-              })()
-            : null,
-      ),
-    );
+  function handleOpenAddParticipant(): void {
+    if (!dlg) return;
+    const dId = dlg.dialogue.id;
+    openAddParticipantModal(dId, (dialogue) => {
+      if (dlg && dlg.dialogue.id === dId) {
+        dlg.dialogue = dialogue;
+        renderTome(false);
+        renderDock();
+      }
+    });
   }
 
   /** Reconstrói o Tome. `stick` força a rolagem ao fim (novo conteúdo). */
@@ -980,7 +571,22 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
       else items.push(pageArticle(b, !!target && b.order_index > target.order_index));
     }
     if (ghost && !ghost.replaceId) items.push(ghostArticle());
-    items.push(dialogueCard());
+    items.push(
+      renderDialogueCard({
+        ghost,
+        dlg,
+        busy,
+        redoing: redoTarget(),
+        needsBrainSetup: needsBrainSetup(),
+        ensureBrainSetupDraft,
+        onDraftChanged: () => renderTome(false),
+        onCancelDialogue: () => void cancelDialogue(),
+        onPrepareBrains: () => void prepareDialogueBrains(),
+        onOpenParticipant: handleOpenParticipant,
+        onOpenAddParticipant: handleOpenAddParticipant,
+        onRetryTurn: () => void retryDialogueTurn(),
+      }),
+    );
     mount(tomePage, ...items);
     if (!ghost) {
       ghostTextEl = null;
@@ -995,286 +601,45 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
   let narrativeInFlight = false;
   let restorePulse = false;
   let dockTa: HTMLTextAreaElement | null = null;
-  const DRAFT_BOX_BASE =
-    'tip tip-up tip-start inline-flex h-10 w-10 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-lg border border-line bg-panel p-0 cursor-default focus-visible:border-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent';
-  const draftDotSvg = (kind: DraftStatus): SVGSVGElement => {
-    const ns = 'http://www.w3.org/2000/svg';
-    const svg = document.createElementNS(ns, 'svg');
-    svg.setAttribute('viewBox', '0 0 16 16');
-    svg.setAttribute('width', '14');
-    svg.setAttribute('height', '14');
-    svg.setAttribute('aria-hidden', 'true');
-    const circle = document.createElementNS(ns, 'circle');
-    circle.setAttribute('cx', '8');
-    circle.setAttribute('cy', '8');
-    circle.setAttribute('r', '6');
-    if (kind === 'saving') {
-      circle.setAttribute('fill', '#eab308');
-    } else if (kind === 'saved') {
-      circle.setAttribute('fill', '#22c55e');
-    } else if (kind === 'error') {
-      circle.setAttribute('fill', '#ef4444');
-    } else {
-      circle.setAttribute('fill', 'currentColor');
-    }
-    svg.appendChild(circle);
-    if (kind === 'error') {
-      const bar = document.createElementNS(ns, 'rect');
-      bar.setAttribute('x', '4');
-      bar.setAttribute('y', '6.75');
-      bar.setAttribute('width', '8');
-      bar.setAttribute('height', '2.5');
-      bar.setAttribute('rx', '1');
-      bar.setAttribute('fill', '#ffffff');
-      svg.appendChild(bar);
-    }
-    return svg;
-  };
-  const draftStatusEl = h('button', {
-    type: 'button',
-    class: `${DRAFT_BOX_BASE} text-strong`,
-    'aria-live': 'polite',
-    'data-draft-status': 'idle',
-  });
-  let draftTipTimer: ReturnType<typeof setTimeout> | null = null;
-  const closeDraftTip = () => {
-    draftStatusEl.removeAttribute('data-tip-open');
-    if (draftTipTimer !== null) {
-      clearTimeout(draftTipTimer);
-      draftTipTimer = null;
-    }
-  };
-  draftStatusEl.addEventListener('click', () => {
-    const open = draftStatusEl.getAttribute('data-tip-open') === 'true';
-    closeDraftTip();
-    if (!open) {
-      draftStatusEl.setAttribute('data-tip-open', 'true');
-      draftTipTimer = setTimeout(closeDraftTip, 2600);
-    }
-  });
-  draftStatusEl.addEventListener('blur', closeDraftTip);
-  const paintDraftStatus = (st: DraftStatus): void => {
-    draftStatusEl.setAttribute('data-draft-status', st);
-    if (dlg) {
-      closeDraftTip();
-      mount(draftStatusEl);
-      draftStatusEl.removeAttribute('data-tip');
-      draftStatusEl.removeAttribute('aria-label');
-      draftStatusEl.className = 'hidden';
-      return;
-    }
-    const tips: Record<DraftStatus, string> = {
-      idle: 'Rascunho: nenhum rascunho salvo',
-      saving: 'Rascunho: salvando no servidor…',
-      saved: 'Rascunho: salvo no servidor',
-      error: 'Rascunho: sem conexão (mantido neste navegador)',
-    };
-    const tip = tips[st];
-    draftStatusEl.replaceChildren(draftDotSvg(st));
-    draftStatusEl.setAttribute('data-tip', tip);
-    draftStatusEl.setAttribute('aria-label', tip);
-    draftStatusEl.className = `${DRAFT_BOX_BASE} ${st === 'idle' ? 'draft-dot-idle' : 'text-muted'}`;
-  };
+  const draftWidget = createDraftStatusWidget();
   const draftSync = createDraftSync({
     sessionId,
     serverDraft: detail.session.draft_prompt ?? '',
-    onStatusChange: paintDraftStatus,
+    onStatusChange: (st) => draftWidget.paint(st, !!dlg),
   });
 
   function renderDock(): void {
-    const hadFocus = !!dockTa && document.activeElement === dockTa;
-    const selStart = dockTa?.selectionStart ?? 0;
-    const selEnd = dockTa?.selectionEnd ?? 0;
-    const inDialogue = !!dlg;
-    const setupPending = needsBrainSetup();
-    const preparingDialogue = !!ghost?.preparingDialogue;
-    const multi = !!dlg && ((dlg.dialogue.participants?.length ?? 0) > 1 || dlg.dialogue.npc_name.includes(' e '));
-    const ta = autoGrow(
-      h('textarea', {
-        class: 'composer-ta min-h-[3.25rem] font-reading',
-        rows: '2',
-        value: inDialogue ? dialogueInput : narrativeInFlight ? '' : draftSync.value,
-        disabled: busy || (inDialogue && (dlg!.waiting || setupPending)),
-        'aria-label': inDialogue ? 'Sua fala' : 'Instrução para o Narrador',
-        placeholder: preparingDialogue
-          ? 'Aguarde: preparando os cérebros dos personagens para o diálogo…'
-          : setupPending
-            ? 'Configure a direção autoral (opcional) no cartão acima e clique em “Gerar cérebros e iniciar diálogo”…'
-            : inDialogue
-              ? `Fale com ${dlg!.dialogue.npc_name}… (use {ação} entre chaves para realizar ações físicas)`
-              : 'O que o seu personagem faz? Descreva a ação, a cena ou a direção da história…',
-      }),
-    );
-    ta.addEventListener('input', () => {
-      if (dlg) {
-        dialogueInput = ta.value;
-      } else {
-        draftSync.onChange(ta.value);
-      }
-    });
-    ta.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
-        e.preventDefault();
-        void submit();
-      }
-    });
-
-    const redoing = redoTarget();
-    const dlgLocked = busy || !!dlg?.waiting;
-    let bannerRow: HTMLElement | null = null;
-    let toolbarEl: HTMLElement;
-
-    if (inDialogue && !setupPending) {
-      if (dlg!.wantsEnd) {
-        bannerRow = h(
-          'p',
-          { class: 'text-xs text-hp-warn', 'aria-live': 'polite' },
-          `${dlg!.dialogue.npc_name} ${multi ? 'desejam' : 'deseja'} encerrar a conversa.`,
-        );
-      }
-      const concludeLabel = redoing ? `Substituir pág. ${redoing.order_index}` : 'Encerrar diálogo';
-      const concludeBtn = h(
-        'button',
-        {
-          class: `btn tip tip-up tip-start h-10 w-10 sm:h-9 sm:w-auto sm:px-3 p-0 text-xs sm:text-sm whitespace-nowrap ${dlg!.wantsEnd ? 'btn-primary btn-pulse' : ''}`,
-          type: 'button',
-          disabled: dlgLocked,
-          'aria-label': concludeLabel,
-          'data-tip': redoing
-            ? `Encerrar e substituir a página ${redoing.order_index}`
-            : 'Encerrar diálogo e gerar página',
-          onClick: () => void concludeDialogue(),
-        },
-        icon('check', 16),
-        h('span', { class: 'hidden sm:inline' }, redoing ? `Substituir pág. ${redoing.order_index}` : 'Encerrar'),
-      );
-      const cancelBtn = h(
-        'button',
-        {
-          class: 'btn btn-danger tip tip-up tip-start h-10 w-10 sm:h-9 sm:w-9 p-0',
-          type: 'button',
-          disabled: dlgLocked,
-          'aria-label': 'Cancelar diálogo',
-          'data-tip': 'Cancelar diálogo',
-          onClick: () => void cancelDialogue(),
-        },
-        icon('close', 16),
-      );
-      const passBtn = h(
-        'button',
-        {
-          class: 'btn tip tip-up tip-end h-10 w-10 sm:h-9 sm:w-9 p-0',
-          type: 'button',
-          disabled: dlgLocked,
-          'aria-label': 'Passar a vez',
-          'data-tip': multi
-            ? 'Passar a vez (deixar os personagens conversarem)'
-            : `Passar a vez (deixar ${dlg!.dialogue.npc_name} reagir)`,
-          onClick: () => void passDialogueTurn(),
-        },
-        icon('skipForward', 16),
-      );
-      const speakBtn = h(
-        'button',
-        {
-          class: 'btn btn-primary tip tip-up tip-end h-10 w-10 sm:h-9 sm:w-9 rounded-full p-0',
-          type: 'button',
-          disabled: dlgLocked,
-          'aria-label': busy ? 'Narrando…' : 'Falar',
-          'data-tip': busy ? 'Narrando…' : 'Falar (Ctrl+Enter)',
-          onClick: () => void submit(),
-        },
-        busy || dlg!.waiting ? icon('loader', 16) : icon('sendUp', 16),
-      );
-      toolbarEl = h(
-        'div',
-        { class: 'composer-bar', 'data-dialogue-actions': 'true' },
-        h('div', { class: 'flex items-center gap-1.5' }, concludeBtn, cancelBtn),
-        h('div', { class: 'flex items-center gap-1.5' }, passBtn, speakBtn),
-      );
-    } else if (inDialogue && setupPending) {
-      toolbarEl = h(
-        'div',
-        { class: 'composer-bar' },
-        h('span', { class: 'font-display text-xs text-accent sm:text-sm' }, `Preparando diálogo — ${dlg!.dialogue.npc_name}`),
-        h(
-          'button',
-          {
-            class: 'btn btn-danger tip tip-up tip-end h-10 w-10 sm:h-9 sm:w-auto sm:px-3 p-0 text-xs sm:text-sm',
-            type: 'button',
-            disabled: dlgLocked,
-            'aria-label': 'Cancelar diálogo',
-            'data-tip': 'Cancelar diálogo',
-            onClick: () => void cancelDialogue(),
-          },
-          icon('close', 16),
-          h('span', { class: 'hidden sm:inline' }, 'Cancelar diálogo'),
-        ),
-      );
-    } else {
-      if (preparingDialogue) {
-        bannerRow = h(
-          'div',
-          { class: 'flex items-center gap-2 text-xs text-accent', 'aria-live': 'polite' },
-          icon('loader', 14),
-          h('span', { class: 'font-display uppercase tracking-wider' }, ghost!.status),
-        );
-      } else if (isHpAlertActive()) {
-        bannerRow = h(
-          'button',
-          {
-            class: 'btn btn-danger btn-pulse w-full sm:w-auto h-9 px-3 py-0 text-xs whitespace-nowrap',
-            type: 'button',
-            disabled: busy,
-            'data-hp-alert': 'true',
-            title: `HP do contexto em ${Math.round(tokens!.hp_percent)}% (limite de alerta: ${hpAlertPercent()}%). Clique para compactar a crônica.`,
-            onClick: () => void compactChronicle(),
-          },
-          `HP baixo (${Math.round(tokens!.hp_percent)}%) — Compactar`,
-        );
-      }
-      const sendLabel = preparingDialogue ? 'Preparando diálogo…' : busy ? 'Narrando…' : 'Enviar';
-      const sendBtn = h(
-        'button',
-        {
-          class: 'btn btn-primary tip tip-up tip-end h-10 w-10 sm:h-9 sm:w-9 rounded-full p-0',
-          type: 'button',
-          disabled: busy,
-          'aria-label': sendLabel,
-          'data-tip': busy ? sendLabel : 'Enviar (Ctrl+Enter)',
-          onClick: () => void submit(),
-        },
-        busy || preparingDialogue ? icon('loader', 16) : icon('sendUp', 16),
-      );
-      toolbarEl = h(
-        'div',
-        { class: 'composer-bar' },
-        draftStatusEl,
-        h(
-          'div',
-          { class: 'flex items-center gap-2' },
-          h('span', { class: 'hidden text-xs text-muted sm:inline' }, 'Ctrl+Enter'),
-          sendBtn,
-        ),
-      );
-    }
-
-    paintDraftStatus(draftSync.status);
     drawer.refreshIndex();
-    const composerClass = restorePulse ? 'composer composer-restore-pulse' : 'composer';
+    const shouldPulse = restorePulse;
     restorePulse = false;
-    mount(
-      dock,
-      h('div', { class: 'mx-auto max-w-3xl space-y-2' }, bannerRow, h('div', { class: composerClass }, ta, toolbarEl)),
-    );
-    // Preserva foco e cursor quando a doca é reconstruída (ex.: HP recalculado enquanto o jogador digita).
-    if (hadFocus) {
-      ta.focus();
-      ta.setSelectionRange(selStart, selEnd);
-    } else if (!busy && !(inDialogue && dlg!.waiting) && document.activeElement === document.body && !editingId && !document.querySelector('[role=dialog]')) {
-      focusFieldOnDesktop(ta);
-    }
-    dockTa = ta;
+    dockTa = renderDockView({
+      container: dock,
+      prevTextarea: dockTa,
+      dlg,
+      ghost,
+      busy,
+      editingId,
+      setupPending: needsBrainSetup(),
+      redoing: redoTarget(),
+      dialogueInput,
+      draftValue: draftSync.value,
+      draftStatus: draftSync.status,
+      narrativeInFlight,
+      restorePulse: shouldPulse,
+      hpAlertActive: isHpAlertActive(),
+      hpAlertPercent: hpAlertPercent(),
+      tokens,
+      draftWidget,
+      onInput: (val) => {
+        if (dlg) dialogueInput = val;
+        else draftSync.onChange(val);
+      },
+      onSubmit: () => void submit(),
+      onConcludeDialogue: () => void concludeDialogue(),
+      onCancelDialogue: () => void cancelDialogue(),
+      onPassTurn: () => void passDialogueTurn(),
+      onCompact: () => void compactChronicle(),
+    });
   }
 
   // --- Ações ----------------------------------------------------------------------------------------
@@ -1400,74 +765,6 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
     if (!disposed) renderDock();
   }
 
-  function openRegenerate(b: Page): void {
-    const later = detail.pages.filter((x) => x.order_index > b.order_index).length;
-    const ta = autoGrow(
-      h('textarea', {
-        class: 'composer-ta min-h-[8rem] font-reading',
-        'aria-label': 'Instrução do jogador',
-        value: b.player_instruction ?? '',
-        placeholder: 'Descreva o que deve acontecer neste trecho…',
-      }),
-    );
-    const goLabel = later > 0 ? `Re-gerar e descartar ${countPages(later)}` : 'Re-gerar';
-    const go = h(
-      'button',
-      {
-        class: `btn btn-primary h-10 sm:h-9 px-3 py-0 text-xs sm:text-sm ${later > 0 ? 'btn-danger' : ''}`,
-        type: 'button',
-        'aria-label': goLabel,
-      },
-      icon('refresh', 15),
-      later > 0 ? `Re-gerar (-${countPages(later)})` : 'Re-gerar',
-    );
-    const modal = openModal(
-      'Prompt de Origem',
-      h(
-        'div',
-        { class: 'space-y-3' },
-        h('p', { class: 'text-sm text-muted' }, 'Esta é a instrução que originou a página. Edite-a (se quiser) e peça ao Narrador para reescrevê-la.'),
-        later > 0
-          ? h(
-              'p',
-              { class: 'rounded border border-hp-low p-2 text-sm text-hp-low' },
-              `Atenção: re-gerar esta página descarta definitivamente ${later === 1 ? 'a página seguinte' : `as ${countPages(later)} seguintes`}, pois a história posterior deixaria de fazer sentido. O texto atual só é substituído se a geração der certo.`,
-            )
-          : null,
-        h(
-          'div',
-          { class: 'composer' },
-          ta,
-          h(
-            'div',
-            { class: 'composer-bar composer-bar-sep' },
-            h(
-              'button',
-              {
-                class: 'btn tip tip-up tip-start h-10 w-10 sm:h-9 sm:w-9 p-0',
-                type: 'button',
-                'aria-label': 'Cancelar',
-                'data-tip': 'Cancelar',
-                onClick: () => modal.close(),
-              },
-              icon('close', 16),
-            ),
-            go,
-          ),
-        ),
-      ),
-    );
-    go.addEventListener('click', () => {
-      const instruction = ta.value.trim();
-      if (instruction === '') {
-        toast('Informe a instrução do jogador.', 'error');
-        return;
-      }
-      modal.close();
-      void runTurn(`/api/narrative/pages/${b.id}/regenerate`, { player_instruction: instruction, confirm_truncate: later > 0 }, b.id);
-    });
-  }
-
   async function branchFrom(b: Page, later: number): Promise<void> {
     if (later === 0) {
       toast('Esta já é a última página; continue a história na Doca.', 'info');
@@ -1590,340 +887,6 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
     await runDialogueRound({ retry_pending: true });
   }
 
-  function openParticipantModal(p: DialogueParticipant): void {
-    if (!dlg) return;
-    const dId = dlg.dialogue.id;
-    const canRemove = (dlg.dialogue.participants?.length ?? 0) > 1;
-    const nameInput = h('input', {
-      class: 'input',
-      type: 'text',
-      value: p.npc_name,
-      'aria-label': 'Nome do personagem',
-    });
-    const hintInput = autoGrow(
-      h('textarea', {
-        class: 'input min-h-[2.375rem] w-full resize-y text-sm leading-5',
-        rows: '1',
-        placeholder: 'Direção autoral para editar ou gerar o cérebro com IA (ex.: está mentindo sobre a chave)…',
-        'aria-label': 'Direção autoral para gerar com IA',
-      }),
-    );
-    const brainTa = autoGrow(
-      h('textarea', {
-        class: 'input min-h-[10rem] font-reading text-sm leading-6',
-        value: p.dynamic_system_prompt,
-        'aria-label': 'Cérebro do personagem',
-      }),
-    );
-    const editAiBtn = h(
-      'button',
-      {
-        class: 'btn whitespace-nowrap text-xs',
-        type: 'button',
-        title: 'Altera o cérebro atual mantendo sua base, aplicando a conversa até agora e a direção autoral',
-      },
-      'Editar cérebro com IA',
-    );
-    const genBtn = h(
-      'button',
-      {
-        class: 'btn whitespace-nowrap text-xs',
-        type: 'button',
-        title: 'Gera um cérebro novo do zero a partir da história, da conversa e da direção autoral',
-      },
-      'Gerar cérebro com IA',
-    );
-    const genStatusText = h('span', null, 'Analisando a história e gerando os 6 pilares do cérebro…');
-    const genStatus = h(
-      'p',
-      { class: 'hidden items-center gap-2 text-xs text-accent', 'data-brain-loading': 'true', 'aria-live': 'polite' },
-      icon('loader', 14),
-      genStatusText,
-    );
-    const saveBtn = h('button', { class: 'btn btn-primary', type: 'button' }, 'Salvar cérebro');
-    const removeBtn = canRemove
-      ? h('button', { class: 'btn btn-danger mr-auto', type: 'button' }, 'Remover da conversa')
-      : null;
-
-    const modal = openModal(
-      `Cérebro — ${p.npc_name}`,
-      h(
-        'div',
-        { class: 'space-y-3' },
-        h('p', { class: 'text-sm text-muted' }, 'Veja ou altere a persona, segredos, humor e objetivos deste personagem durante o diálogo.'),
-        h(
-          'label',
-          { class: 'block space-y-1 text-xs font-semibold uppercase tracking-wider text-muted' },
-          'Nome do personagem',
-          nameInput,
-        ),
-        h(
-          'div',
-          { class: 'space-y-2' },
-          hintInput,
-          h('div', { class: 'flex flex-wrap items-center justify-end gap-2' }, editAiBtn, genBtn),
-        ),
-        genStatus,
-        h(
-          'label',
-          { class: 'block space-y-1 text-xs font-semibold uppercase tracking-wider text-muted' },
-          'Cérebro (dynamic_system_prompt)',
-          brainTa,
-        ),
-        h(
-          'div',
-          { class: 'flex flex-wrap items-center justify-end gap-2 pt-1' },
-          removeBtn,
-          h('button', { class: 'btn', type: 'button', onClick: () => modal.close() }, 'Cancelar'),
-          saveBtn,
-        ),
-      ),
-    );
-
-    const setAiBusy = (mode: 'edit' | 'generate' | null): void => {
-      const active = mode !== null;
-      editAiBtn.disabled = active;
-      genBtn.disabled = active;
-      saveBtn.disabled = active;
-      editAiBtn.textContent = mode === 'edit' ? 'Editando…' : 'Editar cérebro com IA';
-      genBtn.textContent = mode === 'generate' ? 'Gerando…' : 'Gerar cérebro com IA';
-      if (mode === 'edit') {
-        genStatusText.textContent = 'Atualizando o cérebro atual com a conversa e a direção autoral…';
-      } else if (mode === 'generate') {
-        genStatusText.textContent = 'Analisando a história e gerando os 6 pilares do cérebro…';
-      }
-      genStatus.classList.toggle('hidden', !active);
-      genStatus.classList.toggle('flex', active);
-    };
-
-    editAiBtn.addEventListener('click', async () => {
-      const npcName = nameInput.value.trim();
-      const currentBrain = brainTa.value.trim();
-      if (!npcName) {
-        toast('Informe o nome do personagem antes de editar o cérebro.', 'error');
-        return;
-      }
-      if (!currentBrain) {
-        toast('Não há cérebro atual para editar. Use “Gerar cérebro com IA” para criar um do zero.', 'error');
-        return;
-      }
-      setAiBusy('edit');
-      try {
-        const res = await api<{ dynamic_system_prompt: string }>(
-          'POST',
-          `/api/dialogue/${dId}/participants/edit-brain`,
-          {
-            npc_name: npcName,
-            current_brain: currentBrain,
-            ...(hintInput.value.trim() ? { hint: hintInput.value.trim() } : {}),
-          },
-        );
-        brainTa.value = res.dynamic_system_prompt;
-        syncAutoGrow(brainTa);
-        toast('Cérebro atualizado pela IA. Revise e clique em “Salvar cérebro”.', 'info');
-      } catch (err) {
-        toast((err as Error).message, 'error');
-      } finally {
-        setAiBusy(null);
-      }
-    });
-
-    genBtn.addEventListener('click', async () => {
-      const npcName = nameInput.value.trim();
-      if (!npcName) {
-        toast('Informe o nome do personagem antes de gerar o cérebro.', 'error');
-        return;
-      }
-      setAiBusy('generate');
-      try {
-        const res = await api<{ dynamic_system_prompt: string }>(
-          'POST',
-          `/api/dialogue/${dId}/participants/generate-brain`,
-          { npc_name: npcName, ...(hintInput.value.trim() ? { hint: hintInput.value.trim() } : {}) },
-        );
-        brainTa.value = res.dynamic_system_prompt;
-        syncAutoGrow(brainTa);
-        toast('Cérebro gerado pela IA. Revise e clique em “Salvar cérebro”.', 'info');
-      } catch (err) {
-        toast((err as Error).message, 'error');
-      } finally {
-        setAiBusy(null);
-      }
-    });
-
-    saveBtn.addEventListener('click', async () => {
-      const npcName = nameInput.value.trim();
-      const prompt = brainTa.value.trim();
-      if (!npcName || !prompt) {
-        toast('O nome e o cérebro do personagem não podem ficar vazios.', 'error');
-        return;
-      }
-      saveBtn.disabled = true;
-      try {
-        const res = await api<{
-          participant: DialogueParticipant;
-          dialogue: Dialogue;
-          messages: DialogueMessage[];
-        }>('PUT', `/api/dialogue/${dId}/participants/${p.id}`, {
-          npc_name: npcName,
-          dynamic_system_prompt: prompt,
-        });
-        if (dlg && dlg.dialogue.id === dId) {
-          dlg.dialogue = res.dialogue;
-          dlg.messages = res.messages;
-          renderTome(false);
-          renderDock();
-        }
-        modal.close();
-        toast(`Cérebro de ${res.participant.npc_name} atualizado.`, 'success');
-      } catch (err) {
-        saveBtn.disabled = false;
-        toast((err as Error).message, 'error');
-      }
-    });
-
-    removeBtn?.addEventListener('click', async () => {
-      removeBtn.disabled = true;
-      try {
-        const res = await api<{ dialogue: Dialogue }>('DELETE', `/api/dialogue/${dId}/participants/${p.id}`);
-        if (dlg && dlg.dialogue.id === dId) {
-          dlg.dialogue = res.dialogue;
-          renderTome(false);
-          renderDock();
-        }
-        modal.close();
-        toast(`${p.npc_name} saiu da conversa.`, 'info');
-      } catch (err) {
-        removeBtn.disabled = false;
-        toast((err as Error).message, 'error');
-      }
-    });
-  }
-
-  function openAddParticipantModal(): void {
-    if (!dlg) return;
-    const dId = dlg.dialogue.id;
-    const nameInput = h('input', {
-      class: 'input',
-      type: 'text',
-      placeholder: 'Ex.: Guarda Real, Mercador…',
-      'aria-label': 'Nome do novo personagem',
-    });
-    const hintInput = autoGrow(
-      h('textarea', {
-        class: 'input min-h-[2.375rem] flex-1 resize-y text-sm leading-5',
-        rows: '1',
-        placeholder: 'Opcional: quem é este personagem ou o que quer na cena…',
-        'aria-label': 'Direção autoral para gerar com IA',
-      }),
-    );
-    const brainTa = autoGrow(
-      h('textarea', {
-        class: 'input min-h-[10rem] font-reading text-sm leading-6',
-        placeholder:
-          'Descreva quem é o personagem, sua personalidade, humor atual, o que sabe sobre a cena e seus objetivos (ou clique em “Gerar cérebro com IA”)…',
-        'aria-label': 'Cérebro do novo personagem',
-      }),
-    );
-    const genBtn = h('button', { class: 'btn whitespace-nowrap text-xs', type: 'button' }, 'Gerar cérebro com IA');
-    const genStatus = h(
-      'p',
-      { class: 'hidden items-center gap-2 text-xs text-accent', 'data-brain-loading': 'true', 'aria-live': 'polite' },
-      icon('loader', 14),
-      h('span', null, 'Analisando a história e gerando os 6 pilares do cérebro…'),
-    );
-    const addBtn = h('button', { class: 'btn btn-primary', type: 'button' }, 'Adicionar ao diálogo');
-
-    const modal = openModal(
-      'Adicionar personagem ao diálogo',
-      h(
-        'div',
-        { class: 'space-y-3' },
-        h(
-          'p',
-          { class: 'text-sm text-muted' },
-          'Inclua mais um personagem na roda de conversa para participar da fila sequencial de turnos.',
-        ),
-        h(
-          'label',
-          { class: 'block space-y-1 text-xs font-semibold uppercase tracking-wider text-muted' },
-          'Nome do personagem',
-          nameInput,
-        ),
-        h('div', { class: 'flex flex-wrap items-end gap-2' }, hintInput, genBtn),
-        genStatus,
-        h(
-          'label',
-          { class: 'block space-y-1 text-xs font-semibold uppercase tracking-wider text-muted' },
-          'Cérebro (dynamic_system_prompt)',
-          brainTa,
-        ),
-        h(
-          'div',
-          { class: 'flex justify-end gap-2 pt-1' },
-          h('button', { class: 'btn', type: 'button', onClick: () => modal.close() }, 'Cancelar'),
-          addBtn,
-        ),
-      ),
-    );
-
-    genBtn.addEventListener('click', async () => {
-      const npcName = nameInput.value.trim();
-      if (!npcName) {
-        toast('Informe o nome do personagem antes de gerar o cérebro.', 'error');
-        return;
-      }
-      genBtn.disabled = true;
-      genBtn.textContent = 'Gerando…';
-      genStatus.classList.remove('hidden');
-      genStatus.classList.add('flex');
-      try {
-        const res = await api<{ dynamic_system_prompt: string }>(
-          'POST',
-          `/api/dialogue/${dId}/participants/generate-brain`,
-          { npc_name: npcName, ...(hintInput.value.trim() ? { hint: hintInput.value.trim() } : {}) },
-        );
-        brainTa.value = res.dynamic_system_prompt;
-        syncAutoGrow(brainTa);
-        toast('Cérebro sugerido pela IA.', 'info');
-      } catch (err) {
-        toast((err as Error).message, 'error');
-      } finally {
-        genBtn.disabled = false;
-        genBtn.textContent = 'Gerar cérebro com IA';
-        genStatus.classList.add('hidden');
-        genStatus.classList.remove('flex');
-      }
-    });
-
-    addBtn.addEventListener('click', async () => {
-      const npcName = nameInput.value.trim();
-      const prompt = brainTa.value.trim();
-      if (!npcName || !prompt) {
-        toast('Informe o nome e o cérebro do personagem.', 'error');
-        return;
-      }
-      addBtn.disabled = true;
-      try {
-        const res = await api<{ participant: DialogueParticipant; dialogue: Dialogue }>(
-          'POST',
-          `/api/dialogue/${dId}/participants`,
-          { npc_name: npcName, dynamic_system_prompt: prompt },
-        );
-        if (dlg && dlg.dialogue.id === dId) {
-          dlg.dialogue = res.dialogue;
-          renderTome(false);
-          renderDock();
-        }
-        modal.close();
-        toast(`${res.participant.npc_name} entrou na conversa.`, 'success');
-      } catch (err) {
-        addBtn.disabled = false;
-        toast((err as Error).message, 'error');
-      }
-    });
-  }
-
   async function concludeDialogue(): Promise<void> {
     if (!dlg || busy) return;
     if (dlg.messages.length === 0) {
@@ -1996,7 +959,7 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
 
   return () => {
     disposed = true;
-    closeDraftTip();
+    draftWidget.dispose();
     draftSync.dispose();
     controller?.abort();
     continuous.dispose();
