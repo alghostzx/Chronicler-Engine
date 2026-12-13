@@ -34,6 +34,7 @@ describe('frontend estático', () => {
     const woff = readdirSync(join(PUBLIC, 'fonts')).find((f) => f.endsWith('.woff2'))!;
     const font = await t.app.inject({ method: 'GET', url: `/fonts/${woff}` });
     expect(font.statusCode).toBe(200);
+    expect(font.headers['cache-control']).toBe('public, max-age=31536000, immutable');
   });
 
   it('index.html não carrega nada de origens externas', () => {

@@ -6,15 +6,20 @@ import { spawnSync } from 'node:child_process';
 // Se ainda não houver código de frontend, não faz nada.
 fs.mkdirSync('public/assets', { recursive: true });
 
+const isProd = process.env.NODE_ENV === 'production';
+
 if (fs.existsSync('client/main.ts')) {
   await build({
     entryPoints: ['client/main.ts'],
     bundle: true,
     outfile: 'public/assets/app.js',
     target: 'es2022',
-    minify: process.env.NODE_ENV === 'production',
-    sourcemap: true,
+    minify: isProd,
+    sourcemap: !isProd,
   });
+  if (isProd) {
+    fs.rmSync('public/assets/app.js.map', { force: true });
+  }
 }
 
 if (fs.existsSync('client/styles.css')) {
