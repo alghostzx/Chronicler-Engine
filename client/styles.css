@@ -387,10 +387,20 @@
     transform: none;
   }
   .tip:hover::after,
-  .tip:focus-visible::after {
+  .tip:focus-visible::after,
+  .tip[data-tip-open='true']::after {
     opacity: 1;
     visibility: visible;
     transition-delay: 0.25s;
+  }
+  .tip[data-tip-open='true']::after {
+    transition-delay: 0s;
+  }
+  .mode-dark .draft-dot-idle {
+    color: #e5e7eb;
+  }
+  .mode-light .draft-dot-idle {
+    color: #1f2937;
   }
   .tip[aria-haspopup][aria-expanded='true']::after {
     display: none;
@@ -788,10 +798,4 @@
   }
 }
 
-/* Bolinha do status "sem rascunho" adapta-se automaticamente ao modo escuro (⚪) e claro (⚫). */
-.mode-dark .draft-dot-light {
-  display: none;
-}
-.mode-light .draft-dot-dark {
-  display: none;
-}
+

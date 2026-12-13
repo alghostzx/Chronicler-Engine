@@ -967,38 +967,84 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
   let dialogueInput = '';
   let dockTa: HTMLTextAreaElement | null = null;
   const DRAFT_BOX_BASE =
-    'inline-flex items-center self-stretch rounded border border-line bg-main px-2.5 text-xs leading-tight whitespace-nowrap';
-  const draftStatusEl = h('div', { class: `${DRAFT_BOX_BASE} text-muted`, 'aria-live': 'polite', 'data-draft-status': 'idle' });
+    'tip tip-up tip-end inline-flex h-9 w-9 shrink-0 items-center justify-center rounded border border-line bg-main p-0 cursor-default focus-visible:border-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent';
+  const draftDotSvg = (kind: DraftStatus): SVGSVGElement => {
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '0 0 16 16');
+    svg.setAttribute('width', '12');
+    svg.setAttribute('height', '12');
+    svg.setAttribute('aria-hidden', 'true');
+    const circle = document.createElementNS(ns, 'circle');
+    circle.setAttribute('cx', '8');
+    circle.setAttribute('cy', '8');
+    circle.setAttribute('r', '6');
+    if (kind === 'saving') {
+      circle.setAttribute('fill', '#eab308');
+    } else if (kind === 'saved') {
+      circle.setAttribute('fill', '#22c55e');
+    } else if (kind === 'error') {
+      circle.setAttribute('fill', '#ef4444');
+    } else {
+      circle.setAttribute('fill', 'currentColor');
+    }
+    svg.appendChild(circle);
+    if (kind === 'error') {
+      const bar = document.createElementNS(ns, 'rect');
+      bar.setAttribute('x', '4');
+      bar.setAttribute('y', '6.75');
+      bar.setAttribute('width', '8');
+      bar.setAttribute('height', '2.5');
+      bar.setAttribute('rx', '1');
+      bar.setAttribute('fill', '#ffffff');
+      svg.appendChild(bar);
+    }
+    return svg;
+  };
+  const draftStatusEl = h('button', {
+    type: 'button',
+    class: `${DRAFT_BOX_BASE} text-strong`,
+    'aria-live': 'polite',
+    'data-draft-status': 'idle',
+  });
+  let draftTipTimer: ReturnType<typeof setTimeout> | null = null;
+  const closeDraftTip = () => {
+    draftStatusEl.removeAttribute('data-tip-open');
+    if (draftTipTimer !== null) {
+      clearTimeout(draftTipTimer);
+      draftTipTimer = null;
+    }
+  };
+  draftStatusEl.addEventListener('click', () => {
+    const open = draftStatusEl.getAttribute('data-tip-open') === 'true';
+    closeDraftTip();
+    if (!open) {
+      draftStatusEl.setAttribute('data-tip-open', 'true');
+      draftTipTimer = setTimeout(closeDraftTip, 2600);
+    }
+  });
+  draftStatusEl.addEventListener('blur', closeDraftTip);
   const paintDraftStatus = (st: DraftStatus): void => {
     draftStatusEl.setAttribute('data-draft-status', st);
     if (dlg) {
+      closeDraftTip();
       mount(draftStatusEl);
-      draftStatusEl.removeAttribute('title');
+      draftStatusEl.removeAttribute('data-tip');
+      draftStatusEl.removeAttribute('aria-label');
       draftStatusEl.className = 'hidden';
       return;
     }
-    if (st === 'saving') {
-      draftStatusEl.textContent = 'Rascunho: 🟡';
-      draftStatusEl.title = 'Salvando rascunho no servidor…';
-      draftStatusEl.className = `${DRAFT_BOX_BASE} text-muted`;
-    } else if (st === 'saved') {
-      draftStatusEl.textContent = 'Rascunho: 🟢';
-      draftStatusEl.title = 'Rascunho salvo no servidor';
-      draftStatusEl.className = `${DRAFT_BOX_BASE} text-muted`;
-    } else if (st === 'error') {
-      draftStatusEl.textContent = 'Rascunho: ⛔';
-      draftStatusEl.title = 'Sem conexão — rascunho mantido neste navegador';
-      draftStatusEl.className = `${DRAFT_BOX_BASE} text-hp-warn`;
-    } else {
-      mount(
-        draftStatusEl,
-        'Rascunho: ',
-        h('span', { class: 'draft-dot-dark', 'aria-hidden': 'true' }, '⚪'),
-        h('span', { class: 'draft-dot-light', 'aria-hidden': 'true' }, '⚫'),
-      );
-      draftStatusEl.title = 'Sem rascunho salvo';
-      draftStatusEl.className = `${DRAFT_BOX_BASE} text-muted`;
-    }
+    const tips: Record<DraftStatus, string> = {
+      idle: 'Rascunho: nenhum rascunho salvo',
+      saving: 'Rascunho: salvando no servidor…',
+      saved: 'Rascunho: salvo no servidor',
+      error: 'Rascunho: sem conexão (mantido neste navegador)',
+    };
+    const tip = tips[st];
+    draftStatusEl.replaceChildren(draftDotSvg(st));
+    draftStatusEl.setAttribute('data-tip', tip);
+    draftStatusEl.setAttribute('aria-label', tip);
+    draftStatusEl.className = `${DRAFT_BOX_BASE} ${st === 'idle' ? 'draft-dot-idle' : 'text-muted'}`;
   };
   const draftSync = createDraftSync({
     sessionId,
@@ -1154,14 +1200,14 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
       const send = h(
         'button',
         {
-          class: 'btn btn-primary px-4 py-1.5 text-xs sm:text-sm whitespace-nowrap',
+          class: 'btn btn-primary h-9 px-4 text-xs sm:text-sm whitespace-nowrap',
           type: 'button',
           disabled: busy,
           onClick: () => void submit(),
         },
         preparingDialogue ? 'Preparando diálogo…' : busy ? 'Narrando…' : 'Enviar',
       );
-      topBar = h('div', { class: 'flex flex-wrap items-stretch justify-end gap-2' }, alertBtn, prepStatus, draftStatusEl, send);
+      topBar = h('div', { class: 'flex flex-wrap items-center justify-end gap-2' }, alertBtn, prepStatus, draftStatusEl, send);
     }
 
     paintDraftStatus(draftSync.status);
@@ -1838,6 +1884,7 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
 
   return () => {
     disposed = true;
+    closeDraftTip();
     draftSync.dispose();
     controller?.abort();
     continuous.dispose();
