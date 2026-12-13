@@ -235,7 +235,7 @@ export function icon(name: IconName, size = 18): SVGSVGElement {
     'stroke-linejoin': 'round',
     'aria-hidden': 'true',
     focusable: 'false',
-    class: 'shrink-0',
+    class: name === 'loader' ? 'shrink-0 audio-spin' : 'shrink-0',
   };
   for (const [k, v] of Object.entries(attrs)) svg.setAttribute(k, v);
   for (const [tag, a] of ICONS[name] as Shape[]) {
