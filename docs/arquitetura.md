@@ -42,12 +42,12 @@ A interface é **fixa em pt-BR**. O modelo padrão do Narrador é `gemini-3.8-fl
 | Pasta | Conteúdo |
 | --- | --- |
 | [`src/`](../src) | Servidor: `server.ts` (Fastify, `setErrorHandler` — converte `HttpError` e `MissingApiKeyError` → `409 missing_api_key` —, `SIGTERM`/`SIGINT` e handlers de `unhandledRejection`/`uncaughtException`), `context.ts` (`AppContext`, `HttpError`), `config.ts` (`loadConfig` com validação `positiveInt` e fallback para o padrão), `export.ts` (Markdown) |
-| [`src/routes/`](../src/routes) | Rotas REST/SSE por área (`sessions`, `narrative`, `dialogue`, `compaction`, `tokens`, `archives`, `audio`, `settings`); `common.ts` (schemas e guardas compartilhados: `idParams`, `requireSession`, `requirePage`, `assertNoActiveDialogue`, `assertNotArchived`, `assertNotBusy`), `turnRunner.ts` (travas em memória e execução SSE), `sse.ts` (`openSse`) |
+| [`src/routes/`](../src/routes) | Rotas REST/SSE por área (`sessions`, `narrative`, `dialogue`, `compaction`, `tokens`, `archives`, `audio`, `settings`, `share`); `dialogueService.ts` (orquestração de rodadas, preparação/edição de cérebros e conclusão de diálogo), `common.ts` (schemas e guardas compartilhados), `turnRunner.ts` (travas em memória e execução SSE), `sse.ts` (`openSse`) |
 | [`src/ai/`](../src/ai) | Gateway do Gemini (`gateway.ts`, com timeout `GENERATION_IDLE_TIMEOUT_MS` = 180 s por padrão, `COMPACTION_IDLE_TIMEOUT_MS` = 300 s na compactação e `SYNTHESIS_TIMEOUT_MS` = 300 s em `synthesize`), construção do contexto (`contextBuilder.ts`), Narrador e streaming (`narrator.ts`, `narratorSchema.ts`, `narrativeStream.ts`), diálogo (`dialogue.ts`, `dialogueProse.ts`), compactação (`compaction.ts`), HP (`tokens.ts`), lista de modelos (`models.ts`) |
 | [`src/db/`](../src/db) | `connection.ts` (abertura, pragmas WAL/`auto_vacuum` e *runner* de migrações com backup `.bak`), [`schema.ts` e `migrations.ts`](modelo-de-dados.md), `types.ts`, `index.ts` (`createRepositories`, `repos.transaction`), `repositories/` por tabela (`sessions`, `pages`, `dialogues`, `archives`, `audio`, `settings`) |
 | [`src/tts/`](../src/tts) | Narração por voz: `service.ts` (`AudioService`, fila de jobs), `rateLimiter.ts` (janela deslizante RPM), `config.ts` (vozes e modelos), `text.ts` (`cleanForSpeech`, `splitForSpeech`), `pcm.ts` (WAV), `mp3.ts` (`@breezystack/lamejs`) |
 | [`src/prompts/`](../src/prompts) | Regras padrão do Narrador (`defaultSystemRules.ts`) |
-| [`client/`](../client) | Cliente: roteador (`main.ts`), cliente HTTP (`api.ts`), SSE (`sse.ts`), temas (`theme.ts`), utilitários (`dom.ts`, `download.ts`, `viewport.ts`, `icons.ts`), áudio (`audioPlayer.ts`, `audioUi.ts`, `playerBar.ts`, `continuousPlayback.ts`, `continuousUi.ts`), telas em `views/` (`home.ts`, `session.ts`) e componentes em `components/` (`pageCard`, `controls`, `drawer`, `dialogueModal`, `compactionModal`, `archiveReaderModal`, `confirmModal`) |
+| [`client/`](../client) | Cliente: roteador (`main.ts`), cliente HTTP (`api.ts`), SSE (`sse.ts`), temas (`theme.ts`), utilitários (`dom.ts`, `download.ts`, `viewport.ts`, `icons.ts`, `draftSync.ts`, `sendAnimation.ts`), áudio (`audioPlayer.ts`, `audioUi.ts`, `playerBar.ts`, `continuousPlayback.ts`, `continuousUi.ts`), telas em `views/` (`home.ts`, `session.ts` + submódulos em `views/session/`, `drawer.ts` + submódulos em `views/drawer/`, `options.ts`, `volume.ts`, `compaction.ts`, `title.ts`) |
 | [`scripts/`](../scripts) | Build do cliente (`build-client.mjs`), fontes, ícones, logo, capturas, `check-docs.ts`, verificações visuais (`check-*`) e testes manuais contra a API real (`live-*`) |
 | [`test/`](../test) | Suíte Vitest, utilitários de teste em `helpers.ts` (`makeApp`, `withKey`, `FakeGateway`) e fixture de migração em `fixtures/schemaV3.ts` |
 
@@ -101,7 +101,7 @@ O `TurnRunner` mantém um `Set<string>` em memória para serializar operações 
 | --- | --- |
 | `base` | Alpine + `python3 make g++` (só para o *fallback* de compilação) |
 | `deps` | `npm ci --omit=dev --ignore-scripts`; valida o carregamento do `better-sqlite3` (que já traz binários `musl` pré-compilados) e só recompila do código-fonte se a validação falhar |
-| `builder` | `npm ci --ignore-scripts` + `npm run build` (`tsc` + esbuild + Tailwind) |
+| `builder` | `npm ci --ignore-scripts` + `NODE_ENV=production npm run build` (`tsc` + esbuild minificado sem sourcemap + Tailwind) |
 | `runner` | Sem toolchain nem devDependencies: copia `node_modules` de produção, `dist/` e `public/` |
 
 - **Node 22**, não 20: o `better-sqlite3` 13 exige Node ≥ 22 (`engines: ">=22"`).
