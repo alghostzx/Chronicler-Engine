@@ -298,12 +298,20 @@ export function createDrawer(hooks: DrawerHooks): { el: HTMLElement; refresh(): 
     allowEmpty: boolean;
     restore?: () => Promise<string | null>;
   }) {
-    const ta = h('textarea', { class: 'input min-h-[50vh] flex-1 font-reading text-sm leading-6', 'aria-label': opts.label, value: opts.value });
+    let savedValue = opts.value;
+    const ta = h('textarea', { class: 'composer-ta min-h-[50vh] flex-1 font-reading text-sm leading-6', 'aria-label': opts.label, value: opts.value });
+    const dirtyHint = h('span', { class: 'hidden text-xs text-muted' }, 'Alterações não salvas');
+    const syncDirty = () => {
+      dirtyHint.classList.toggle('hidden', ta.value === savedValue);
+    };
+    ta.addEventListener('input', syncDirty);
     const saveBtn = h(
       'button',
       {
-        class: 'btn btn-primary',
+        class: 'btn btn-primary tip tip-up tip-end h-10 w-10 sm:h-9 sm:w-9 rounded-full p-0',
         type: 'button',
+        'aria-label': 'Salvar',
+        'data-tip': 'Salvar alterações',
         onClick: async () => {
           if (!opts.allowEmpty && ta.value.trim() === '') {
             toast('Este campo não pode ficar vazio.', 'error');
@@ -311,36 +319,48 @@ export function createDrawer(hooks: DrawerHooks): { el: HTMLElement; refresh(): 
           }
           saveBtn.disabled = true;
           await save({ [opts.field]: ta.value } as Partial<Session>, 'Contexto salvo.');
+          savedValue = ta.value;
+          syncDirty();
           saveBtn.disabled = false;
         },
       },
-      'Salvar',
+      icon('check', 16),
     );
+    const restoreBtn = opts.restore
+      ? h(
+          'button',
+          {
+            class: 'btn tip tip-up tip-start h-10 w-10 sm:h-9 sm:w-9 p-0',
+            type: 'button',
+            'aria-label': 'Restaurar padrão',
+            'data-tip': 'Restaurar padrão',
+            onClick: async () => {
+              const v = await opts.restore!();
+              if (v !== null) {
+                ta.value = v;
+                syncDirty();
+              }
+            },
+          },
+          icon('undo', 16),
+        )
+      : null;
     mount(
       content,
       h(
         'div',
         { class: 'flex h-full flex-col gap-2' },
         h('p', { class: 'text-xs text-muted' }, opts.hint),
-        ta,
         h(
           'div',
-          { class: 'flex gap-2' },
-          saveBtn,
-          opts.restore
-            ? h(
-                'button',
-                {
-                  class: 'btn',
-                  type: 'button',
-                  onClick: async () => {
-                    const v = await opts.restore!();
-                    if (v !== null) ta.value = v;
-                  },
-                },
-                'Restaurar padrão',
-              )
-            : null,
+          { class: 'composer flex-1' },
+          ta,
+          h(
+            'div',
+            { class: 'composer-bar composer-bar-sep' },
+            h('div', { class: 'flex items-center gap-2' }, restoreBtn, dirtyHint),
+            saveBtn,
+          ),
         ),
       ),
     );

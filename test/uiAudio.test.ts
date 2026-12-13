@@ -270,7 +270,7 @@ describe('UI — narração das páginas', () => {
     const ta = await waitFor(() => document.querySelector<HTMLTextAreaElement>('section[data-page-id] textarea'), 'editor');
     ta.value = 'Texto novo.';
     ta.dispatchEvent(new Event('input', { bubbles: true }));
-    click(await waitFor(() => Array.from(document.querySelectorAll('button')).find((b) => b.textContent === 'Salvar edição'), 'salvar'));
+    click(await waitFor(() => byLabel('Salvar edição'), 'salvar'));
     await waitFor(() => text().includes('Texto novo.'), 'texto salvo');
     expect(repos.audio.usage().count).toBe(0);
     await waitFor(() => !barVisible(), 'a página perdeu o áudio: o player para');

@@ -448,8 +448,31 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
   }
 
   function editArticle(b: Page): HTMLElement {
-    const ta = autoGrow(h('textarea', { class: 'input min-h-[12rem] font-reading text-base leading-7', 'aria-label': 'Editar página', value: b.generated_text }));
-    const saveBtn = h('button', { class: 'btn btn-primary', type: 'button' }, 'Salvar edição');
+    const ta = autoGrow(h('textarea', { class: 'composer-ta min-h-[12rem] font-reading text-base leading-7', 'aria-label': 'Editar página', value: b.generated_text }));
+    const saveBtn = h(
+      'button',
+      {
+        class: 'btn btn-primary tip tip-up tip-end h-10 w-10 sm:h-9 sm:w-9 rounded-full p-0',
+        type: 'button',
+        'aria-label': 'Salvar edição',
+        'data-tip': 'Salvar edição',
+      },
+      icon('check', 16),
+    );
+    const cancelBtn = h(
+      'button',
+      {
+        class: 'btn tip tip-up tip-start h-10 w-10 sm:h-9 sm:w-9 p-0',
+        type: 'button',
+        'aria-label': 'Cancelar',
+        'data-tip': 'Cancelar edição',
+        onClick: () => {
+          editingId = null;
+          renderTome(false);
+        },
+      },
+      icon('close', 16),
+    );
     saveBtn.addEventListener('click', async () => {
       if (ta.value.trim() === '') {
         toast('O texto da página não pode ficar vazio.', 'error');
@@ -472,24 +495,25 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
       'section',
       { class: 'page-card is-editing', 'data-page-id': b.id, 'data-page-index': String(b.order_index) },
       pageHeader(b.order_index),
-      h('div', { class: 'page-card-body' }, ta),
       h(
-        'footer',
-        { class: 'page-card-actions flex-wrap justify-start' },
-        saveBtn,
+        'div',
+        { class: 'page-card-body' },
         h(
-          'button',
-          {
-            class: 'btn',
-            type: 'button',
-            onClick: () => {
-              editingId = null;
-              renderTome(false);
-            },
-          },
-          'Cancelar',
+          'div',
+          { class: 'composer' },
+          ta,
+          h(
+            'div',
+            { class: 'composer-bar composer-bar-sep' },
+            h(
+              'div',
+              { class: 'flex min-w-0 items-center gap-2' },
+              cancelBtn,
+              h('span', { class: 'truncate text-xs text-muted' }, 'A edição manual preserva as páginas seguintes.'),
+            ),
+            saveBtn,
+          ),
         ),
-        h('p', { class: 'self-center text-xs text-muted' }, 'A edição manual preserva as páginas seguintes.'),
       ),
     );
   }
@@ -968,7 +992,7 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
   let dialogueInput = '';
   let dockTa: HTMLTextAreaElement | null = null;
   const DRAFT_BOX_BASE =
-    'tip tip-up tip-end tip-mobile-start inline-flex h-11 w-11 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded border border-line bg-main p-0 cursor-default focus-visible:border-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent';
+    'tip tip-up tip-start inline-flex h-10 w-10 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-lg border border-line bg-panel p-0 cursor-default focus-visible:border-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent';
   const draftDotSvg = (kind: DraftStatus): SVGSVGElement => {
     const ns = 'http://www.w3.org/2000/svg';
     const svg = document.createElementNS(ns, 'svg');
@@ -1063,7 +1087,7 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
     const multi = !!dlg && ((dlg.dialogue.participants?.length ?? 0) > 1 || dlg.dialogue.npc_name.includes(' e '));
     const ta = autoGrow(
       h('textarea', {
-        class: 'input min-h-[3.5rem] w-full resize-y font-reading',
+        class: 'composer-ta min-h-[3.25rem] font-reading',
         rows: '2',
         value: inDialogue ? dialogueInput : draftSync.value,
         disabled: busy || (inDialogue && (dlg!.waiting || setupPending)),
@@ -1074,7 +1098,7 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
             ? 'Configure a direção autoral (opcional) no cartão acima e clique em “Gerar cérebros e iniciar diálogo”…'
             : inDialogue
               ? `Fale com ${dlg!.dialogue.npc_name}… (use {ação} entre chaves para realizar ações físicas)`
-              : 'O que o seu personagem faz? Descreva a ação, a cena ou a direção da história… (Ctrl+Enter envia)',
+              : 'O que o seu personagem faz? Descreva a ação, a cena ou a direção da história…',
       }),
     );
     ta.addEventListener('input', () => {
@@ -1093,129 +1117,149 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
 
     const redoing = redoTarget();
     const dlgLocked = busy || !!dlg?.waiting;
-    let topBar: HTMLElement;
-    let wantsEndRow: HTMLElement | null = null;
+    let bannerRow: HTMLElement | null = null;
+    let toolbarEl: HTMLElement;
 
     if (inDialogue && !setupPending) {
       if (dlg!.wantsEnd) {
-        wantsEndRow = h(
+        bannerRow = h(
           'p',
           { class: 'text-xs text-hp-warn', 'aria-live': 'polite' },
           `${dlg!.dialogue.npc_name} ${multi ? 'desejam' : 'deseja'} encerrar a conversa.`,
         );
       }
+      const concludeLabel = redoing ? `Substituir pág. ${redoing.order_index}` : 'Encerrar diálogo';
       const concludeBtn = h(
         'button',
         {
-          class: `btn h-11 sm:h-9 w-full justify-center whitespace-nowrap px-2 py-0 text-xs sm:text-sm ${dlg!.wantsEnd ? 'btn-primary btn-pulse' : ''}`,
+          class: `btn tip tip-up tip-start h-10 w-10 sm:h-9 sm:w-auto sm:px-3 p-0 text-xs sm:text-sm whitespace-nowrap ${dlg!.wantsEnd ? 'btn-primary btn-pulse' : ''}`,
           type: 'button',
           disabled: dlgLocked,
-          title: redoing
-            ? `O Narrador escreve a página ${redoing.order_index} com as falas desta conversa (e as páginas seguintes são descartadas)`
-            : 'O Narrador escreve a página com as falas desta conversa, que ficam como foram ditas',
+          'aria-label': concludeLabel,
+          'data-tip': redoing
+            ? `Encerrar e substituir a página ${redoing.order_index}`
+            : 'Encerrar diálogo e gerar página',
           onClick: () => void concludeDialogue(),
         },
-        redoing ? `Substituir pág. ${redoing.order_index}` : 'Encerrar diálogo',
+        icon('check', 16),
+        h('span', { class: 'hidden sm:inline' }, redoing ? `Substituir pág. ${redoing.order_index}` : 'Encerrar'),
       );
       const cancelBtn = h(
         'button',
         {
-          class: 'btn btn-danger h-11 sm:h-9 w-full justify-center whitespace-nowrap px-2 py-0 text-xs sm:text-sm',
+          class: 'btn btn-danger tip tip-up tip-start h-10 w-10 sm:h-9 sm:w-9 p-0',
           type: 'button',
           disabled: dlgLocked,
+          'aria-label': 'Cancelar diálogo',
+          'data-tip': 'Cancelar diálogo',
           onClick: () => void cancelDialogue(),
         },
-        'Cancelar diálogo',
+        icon('close', 16),
       );
       const passBtn = h(
         'button',
         {
-          class: 'btn h-11 sm:h-9 w-full justify-center whitespace-nowrap px-2 py-0 text-xs sm:text-sm',
+          class: 'btn tip tip-up tip-end h-10 w-10 sm:h-9 sm:w-9 p-0',
           type: 'button',
           disabled: dlgLocked,
-          title: multi
-            ? 'Ficar em silêncio nesta rodada e deixar os personagens conversarem ou reagirem'
-            : `Ficar em silêncio nesta rodada e deixar ${dlg!.dialogue.npc_name} falar ou reagir`,
+          'aria-label': 'Passar a vez',
+          'data-tip': multi
+            ? 'Passar a vez (deixar os personagens conversarem)'
+            : `Passar a vez (deixar ${dlg!.dialogue.npc_name} reagir)`,
           onClick: () => void passDialogueTurn(),
         },
-        'Passar a vez',
+        icon('skipForward', 16),
       );
       const speakBtn = h(
         'button',
         {
-          class: 'btn btn-primary h-11 sm:h-9 w-full justify-center whitespace-nowrap px-2 py-0 text-xs sm:text-sm',
+          class: 'btn btn-primary tip tip-up tip-end h-10 w-10 sm:h-9 sm:w-9 rounded-full p-0',
           type: 'button',
           disabled: dlgLocked,
+          'aria-label': busy ? 'Narrando…' : 'Falar',
+          'data-tip': busy ? 'Narrando…' : 'Falar (Ctrl+Enter)',
           onClick: () => void submit(),
         },
-        busy ? 'Narrando…' : 'Falar',
+        busy || dlg!.waiting ? icon('loader', 16) : icon('sendUp', 16),
       );
-      topBar = h(
+      toolbarEl = h(
         'div',
-        { class: 'grid w-full grid-cols-2 gap-2 sm:grid-cols-4', 'data-dialogue-actions': 'true' },
-        concludeBtn,
-        cancelBtn,
-        passBtn,
-        speakBtn,
+        { class: 'composer-bar', 'data-dialogue-actions': 'true' },
+        h('div', { class: 'flex items-center gap-1.5' }, concludeBtn, cancelBtn),
+        h('div', { class: 'flex items-center gap-1.5' }, passBtn, speakBtn),
       );
     } else if (inDialogue && setupPending) {
-      topBar = h(
+      toolbarEl = h(
         'div',
-        { class: 'flex flex-wrap items-center justify-between gap-2' },
-        h('span', { class: 'font-display text-sm text-accent' }, `Preparando diálogo — ${dlg!.dialogue.npc_name}`),
+        { class: 'composer-bar' },
+        h('span', { class: 'font-display text-xs text-accent sm:text-sm' }, `Preparando diálogo — ${dlg!.dialogue.npc_name}`),
         h(
           'button',
           {
-            class: 'btn btn-danger h-11 sm:h-9 px-3 py-0 text-xs sm:text-sm',
+            class: 'btn btn-danger tip tip-up tip-end h-10 w-10 sm:h-9 sm:w-auto sm:px-3 p-0 text-xs sm:text-sm',
             type: 'button',
             disabled: dlgLocked,
+            'aria-label': 'Cancelar diálogo',
+            'data-tip': 'Cancelar diálogo',
             onClick: () => void cancelDialogue(),
           },
-          'Cancelar diálogo',
+          icon('close', 16),
+          h('span', { class: 'hidden sm:inline' }, 'Cancelar diálogo'),
         ),
       );
     } else {
-      const alertBtn =
-        !preparingDialogue && isHpAlertActive()
-          ? h(
-              'button',
-              {
-                class: 'btn btn-danger btn-pulse w-full sm:w-auto sm:mr-auto h-10 sm:h-9 px-2.5 py-0 text-xs whitespace-nowrap',
-                type: 'button',
-                disabled: busy,
-                'data-hp-alert': 'true',
-                title: `HP do contexto em ${Math.round(tokens!.hp_percent)}% (limite de alerta: ${hpAlertPercent()}%). Clique para compactar a crônica.`,
-                onClick: () => void compactChronicle(),
-              },
-              `HP baixo (${Math.round(tokens!.hp_percent)}%) — Compactar`,
-            )
-          : null;
-      const prepStatus = preparingDialogue
-        ? h(
-            'div',
-            { class: 'w-full sm:w-auto sm:mr-auto flex items-center gap-2 text-xs text-accent', 'aria-live': 'polite' },
-            icon('loader', 14),
-            h('span', { class: 'font-display uppercase tracking-wider' }, ghost!.status),
-          )
-        : null;
-      const send = h(
+      if (preparingDialogue) {
+        bannerRow = h(
+          'div',
+          { class: 'flex items-center gap-2 text-xs text-accent', 'aria-live': 'polite' },
+          icon('loader', 14),
+          h('span', { class: 'font-display uppercase tracking-wider' }, ghost!.status),
+        );
+      } else if (isHpAlertActive()) {
+        bannerRow = h(
+          'button',
+          {
+            class: 'btn btn-danger btn-pulse w-full sm:w-auto h-9 px-3 py-0 text-xs whitespace-nowrap',
+            type: 'button',
+            disabled: busy,
+            'data-hp-alert': 'true',
+            title: `HP do contexto em ${Math.round(tokens!.hp_percent)}% (limite de alerta: ${hpAlertPercent()}%). Clique para compactar a crônica.`,
+            onClick: () => void compactChronicle(),
+          },
+          `HP baixo (${Math.round(tokens!.hp_percent)}%) — Compactar`,
+        );
+      }
+      const sendLabel = preparingDialogue ? 'Preparando diálogo…' : busy ? 'Narrando…' : 'Enviar';
+      const sendBtn = h(
         'button',
         {
-          class: 'btn btn-primary h-11 sm:h-9 w-[calc(50%-0.25rem)] sm:w-auto justify-center px-4 py-0 text-xs sm:text-sm whitespace-nowrap',
+          class: 'btn btn-primary tip tip-up tip-end h-10 w-10 sm:h-9 sm:w-9 rounded-full p-0',
           type: 'button',
           disabled: busy,
+          'aria-label': sendLabel,
+          'data-tip': busy ? sendLabel : 'Enviar (Ctrl+Enter)',
           onClick: () => void submit(),
         },
-        preparingDialogue ? 'Preparando diálogo…' : busy ? 'Narrando…' : 'Enviar',
+        busy || preparingDialogue ? icon('loader', 16) : icon('sendUp', 16),
       );
-      topBar = h('div', { class: 'flex flex-wrap items-center justify-between gap-2 sm:justify-end' }, alertBtn, prepStatus, draftStatusEl, send);
+      toolbarEl = h(
+        'div',
+        { class: 'composer-bar' },
+        draftStatusEl,
+        h(
+          'div',
+          { class: 'flex items-center gap-2' },
+          h('span', { class: 'hidden text-xs text-muted sm:inline' }, 'Ctrl+Enter'),
+          sendBtn,
+        ),
+      );
     }
 
     paintDraftStatus(draftSync.status);
     drawer.refreshIndex();
     mount(
       dock,
-      h('div', { class: 'mx-auto max-w-3xl space-y-2' }, wantsEndRow, topBar, ta),
+      h('div', { class: 'mx-auto max-w-3xl space-y-2' }, bannerRow, h('div', { class: 'composer' }, ta, toolbarEl)),
     );
     // Preserva foco e cursor quando a doca é reconstruída (ex.: HP recalculado enquanto o jogador digita).
     if (hadFocus) {
@@ -1339,20 +1383,29 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
     const later = detail.pages.filter((x) => x.order_index > b.order_index).length;
     const ta = autoGrow(
       h('textarea', {
-        class: 'input min-h-[8rem]',
+        class: 'composer-ta min-h-[8rem] font-reading',
         'aria-label': 'Instrução do jogador',
         value: b.player_instruction ?? '',
         placeholder: 'Descreva o que deve acontecer neste trecho…',
       }),
     );
-    const go = h('button', { class: `btn btn-primary ${later > 0 ? 'btn-danger' : ''}`, type: 'button' }, later > 0 ? `Re-gerar e descartar ${countPages(later)}` : 'Re-gerar');
+    const goLabel = later > 0 ? `Re-gerar e descartar ${countPages(later)}` : 'Re-gerar';
+    const go = h(
+      'button',
+      {
+        class: `btn btn-primary h-10 sm:h-9 px-3 py-0 text-xs sm:text-sm ${later > 0 ? 'btn-danger' : ''}`,
+        type: 'button',
+        'aria-label': goLabel,
+      },
+      icon('refresh', 15),
+      later > 0 ? `Re-gerar (-${countPages(later)})` : 'Re-gerar',
+    );
     const modal = openModal(
       'Prompt de Origem',
       h(
         'div',
         { class: 'space-y-3' },
         h('p', { class: 'text-sm text-muted' }, 'Esta é a instrução que originou a página. Edite-a (se quiser) e peça ao Narrador para reescrevê-la.'),
-        ta,
         later > 0
           ? h(
               'p',
@@ -1360,7 +1413,27 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
               `Atenção: re-gerar esta página descarta definitivamente ${later === 1 ? 'a página seguinte' : `as ${countPages(later)} seguintes`}, pois a história posterior deixaria de fazer sentido. O texto atual só é substituído se a geração der certo.`,
             )
           : null,
-        h('div', { class: 'flex justify-end gap-2' }, h('button', { class: 'btn', type: 'button', onClick: () => modal.close() }, 'Cancelar'), go),
+        h(
+          'div',
+          { class: 'composer' },
+          ta,
+          h(
+            'div',
+            { class: 'composer-bar composer-bar-sep' },
+            h(
+              'button',
+              {
+                class: 'btn tip tip-up tip-start h-10 w-10 sm:h-9 sm:w-9 p-0',
+                type: 'button',
+                'aria-label': 'Cancelar',
+                'data-tip': 'Cancelar',
+                onClick: () => modal.close(),
+              },
+              icon('close', 16),
+            ),
+            go,
+          ),
+        ),
       ),
     );
     go.addEventListener('click', () => {

@@ -1,5 +1,6 @@
 import { api, ApiError, type CompactionPreview, type Page } from '../api';
 import { focusFieldOnDesktop, h, openModal, toast } from '../dom';
+import { icon } from '../icons';
 
 /** Calcula a página limite sugerida (~75% do peso em caracteres, preservando ao menos a última página). */
 export function suggestCompactionEndIndex(pages: Pick<Page, 'order_index' | 'generated_text'>[]): number {
@@ -61,13 +62,38 @@ export async function openCompaction(
     const summaryInfo = h('p', { class: 'text-sm text-muted' });
     const statusArea = h('div', { class: 'space-y-2' });
     const ta = h('textarea', {
-      class: 'input min-h-[40vh] font-reading text-sm leading-6',
+      class: 'composer-ta min-h-[40vh] font-reading text-sm leading-6',
       'aria-label': 'Sinopse da crônica',
     });
 
     const generateBtn = h('button', { class: 'btn btn-primary', type: 'button' }, 'Gerar minuta');
-    const refineBtn = h('button', { class: 'btn hidden', type: 'button' }, 'Revisar e enriquecer');
-    const commitBtn = h('button', { class: 'btn btn-primary hidden', type: 'button' }, `Consolidar Volume ${nextVolumeNumber}`);
+    const refineBtn = h(
+      'button',
+      {
+        class: 'btn tip tip-up tip-start hidden h-10 sm:h-9 px-3 py-0 text-xs sm:text-sm',
+        type: 'button',
+        'aria-label': 'Revisar e enriquecer',
+        'data-tip': 'Auditar contra o texto original e enriquecer',
+      },
+      icon('sparkles', 15),
+      'Revisar',
+    );
+    const commitBtn = h(
+      'button',
+      {
+        class: 'btn btn-primary hidden h-10 sm:h-9 px-3 py-0 text-xs sm:text-sm',
+        type: 'button',
+        'aria-label': `Consolidar Volume ${nextVolumeNumber}`,
+      },
+      icon('check', 15),
+      `Consolidar Volume ${nextVolumeNumber}`,
+    );
+    const synopsisComposer = h(
+      'div',
+      { class: 'composer' },
+      ta,
+      h('div', { class: 'composer-bar composer-bar-sep' }, refineBtn, commitBtn),
+    );
 
     const modal = openModal('Compactar Crônica', h('div'), {
       wide: true,
@@ -125,7 +151,8 @@ export async function openCompaction(
         });
         currentPreview = preview;
         ta.value = preview.summary_text;
-        commitBtn.textContent = `Consolidar Volume ${preview.next_volume_number}`;
+        commitBtn.setAttribute('aria-label', `Consolidar Volume ${preview.next_volume_number}`);
+        commitBtn.replaceChildren(icon('check', 15), `Consolidar Volume ${preview.next_volume_number}`);
         commitBtn.classList.remove('hidden');
         refineBtn.classList.remove('hidden');
         statusArea.replaceChildren(
@@ -134,7 +161,7 @@ export async function openCompaction(
             { class: 'text-xs text-muted' },
             'Revise e edite a sinopse antes de consolidar — o texto original das páginas arquivadas deixa de ser enviado ao Narrador.',
           ),
-          ta,
+          synopsisComposer,
         );
         focusFieldOnDesktop(ta);
       } catch (err) {
@@ -149,7 +176,7 @@ export async function openCompaction(
               { class: 'text-xs text-muted' },
               'Revise e edite a sinopse antes de consolidar — o texto original das páginas arquivadas deixa de ser enviado ao Narrador.',
             ),
-            ta,
+            synopsisComposer,
           );
         }
       } finally {
@@ -192,7 +219,7 @@ export async function openCompaction(
             { class: 'text-xs text-muted' },
             'Sinopse refinada com base no texto original. Revise e edite antes de consolidar.',
           ),
-          ta,
+          synopsisComposer,
         );
         focusFieldOnDesktop(ta);
       } catch (err) {
@@ -204,7 +231,7 @@ export async function openCompaction(
             { class: 'text-xs text-muted' },
             'Revise e edite a sinopse antes de consolidar — o texto original das páginas arquivadas deixa de ser enviado ao Narrador.',
           ),
-          ta,
+          synopsisComposer,
         );
       } finally {
         generating = false;
@@ -260,8 +287,6 @@ export async function openCompaction(
           { class: 'flex flex-wrap justify-end gap-2' },
           h('button', { class: 'btn', type: 'button', onClick: () => modal.close() }, 'Cancelar'),
           generateBtn,
-          refineBtn,
-          commitBtn,
         ),
       ),
     );
