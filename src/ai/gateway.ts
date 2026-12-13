@@ -1,4 +1,4 @@
-import { GoogleGenAI } from '@google/genai';
+import { GoogleGenAI, RequestCacheControlMode } from '@google/genai';
 import type { SettingsRepository } from '../db/repositories/settings.js';
 
 export const API_KEY_SETTING = 'gemini_api_key';
@@ -169,7 +169,7 @@ export class GeminiGatewayImpl implements GeminiGateway {
           ...(req.responseJsonSchema !== undefined
             ? { responseMimeType: 'application/json', responseJsonSchema: req.responseJsonSchema }
             : {}),
-          ...(req.disableCache ? { httpOptions: { extraBody: { cacheControl: { mode: 'OFF' } } } } : {}),
+          ...(req.disableCache ? { cacheControl: { mode: RequestCacheControlMode.OFF } } : {}),
         },
       });
 
@@ -226,8 +226,7 @@ export class GeminiGatewayImpl implements GeminiGateway {
    * O Gemini 3.8 TTS só aceita estilo/voz pela Interactions API: em `generateContent` ele lê em
    * voz alta qualquer instrução escrita no texto e rejeita `systemInstruction`. O estilo vai em
    * `speech_metadata.style` (ritmo e tom; idade/sotaque vêm da escolha da voz). A resposta
-   * unária é um WAV 24 kHz mono 16 bits em `output_audio`. Os tipos do SDK ainda não cobrem
-   * `speech_metadata`, daí os casts.
+   * unária é um WAV 24 kHz mono 16 bits em `output_audio`.
    */
   async synthesize(req: SynthesizeRequest): Promise<SynthesizedAudio> {
     const style = req.style?.trim();
@@ -236,7 +235,7 @@ export class GeminiGatewayImpl implements GeminiGateway {
       output_audio?: { data?: string; mime_type?: string };
     };
     try {
-      interaction = (await this.ai.interactions.create(
+      interaction = await this.ai.interactions.create(
         {
           model: req.model,
           input: [
@@ -246,7 +245,7 @@ export class GeminiGatewayImpl implements GeminiGateway {
                 {
                   type: 'text',
                   text: req.text,
-                  ...(style ? { annotations: [{ type: 'speech_metadata', style }] } : {}),
+                  ...(style ? { annotations: [{ type: 'speech_metadata' as const, style }] } : {}),
                 },
               ],
             },
@@ -254,9 +253,9 @@ export class GeminiGatewayImpl implements GeminiGateway {
           response_format: { type: 'audio' },
           generation_config: { speech_config: [{ voice: req.voice }] },
           cache_control: { mode: 'off' },
-        } as never,
+        },
         { signal: req.signal, timeout_ms: SYNTHESIS_TIMEOUT_MS },
-      )) as never;
+      );
     } catch (err) {
       if (req.signal?.aborted) throw err;
       throw toSynthesisError(err);
