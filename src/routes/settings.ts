@@ -5,9 +5,19 @@ import { HttpError, type AppContext } from '../context.js';
 import { DEFAULT_SYSTEM_RULES } from '../prompts/narrator.js';
 
 export const NARRATOR_CACHE_SETTING = 'narrator_cache';
+export const HP_ALERT_PERCENT_SETTING = 'hp_alert_percent';
+export const DEFAULT_HP_ALERT_PERCENT = 20;
 
 export function isNarratorCacheEnabled(getSetting: (key: string) => string | undefined): boolean {
   return getSetting(NARRATOR_CACHE_SETTING) === '1';
+}
+
+export function getHpAlertPercent(getSetting: (key: string) => string | undefined): number {
+  const raw = getSetting(HP_ALERT_PERCENT_SETTING);
+  if (raw === undefined) return DEFAULT_HP_ALERT_PERCENT;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < 0 || n > 80) return DEFAULT_HP_ALERT_PERCENT;
+  return n;
 }
 
 export function registerSettingsRoutes(app: FastifyInstance, ctx: AppContext): void {
@@ -18,6 +28,7 @@ export function registerSettingsRoutes(app: FastifyInstance, ctx: AppContext): v
     default_model: models.configuredDefault(),
     default_system_rules: DEFAULT_SYSTEM_RULES,
     narrator_cache: isNarratorCacheEnabled((k) => repos.settings.get(k)),
+    hp_alert_percent: getHpAlertPercent((k) => repos.settings.get(k)),
   }));
 
   app.post<{ Body: { api_key: string } }>(
@@ -86,6 +97,24 @@ export function registerSettingsRoutes(app: FastifyInstance, ctx: AppContext): v
     async (req) => {
       repos.settings.set(NARRATOR_CACHE_SETTING, req.body.narrator_cache ? '1' : '0');
       return { narrator_cache: req.body.narrator_cache };
+    },
+  );
+
+  app.put<{ Body: { hp_alert_percent: number } }>(
+    '/api/settings/hp-alert',
+    {
+      schema: {
+        body: {
+          type: 'object',
+          required: ['hp_alert_percent'],
+          additionalProperties: false,
+          properties: { hp_alert_percent: { type: 'integer', minimum: 0, maximum: 80 } },
+        },
+      },
+    },
+    async (req) => {
+      repos.settings.set(HP_ALERT_PERCENT_SETTING, String(req.body.hp_alert_percent));
+      return { hp_alert_percent: req.body.hp_alert_percent };
     },
   );
 

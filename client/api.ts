@@ -135,6 +135,8 @@ export interface SettingsInfo {
   default_system_rules: string;
   /** Prompt caching no Narrador (Gemini 4): desligado por padrão para evitar +25% quando há > 5 min entre páginas. */
   narrator_cache: boolean;
+  /** Percentual de HP restante para exibir alerta persistente na Doca (0 = desligado, padrão 20). */
+  hp_alert_percent: number;
 }
 
 export interface TtsSettingsInfo {
@@ -174,6 +176,8 @@ export interface SessionDetail {
   archived_pages?: ArchivedPageSummary[];
   active_dialogue: Dialogue | null;
   tts_enabled?: boolean;
+  /** Percentual de HP restante para exibir alerta persistente na Doca (0 = desligado, padrão 20). */
+  hp_alert_percent?: number;
 }
 
 export interface CompactionPreview {

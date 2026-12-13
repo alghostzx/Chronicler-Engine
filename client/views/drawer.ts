@@ -6,6 +6,7 @@ import {
   type Page,
   type Session,
   type SettingsInfo,
+  type TokenInfo,
   type TtsSettingsInfo,
 } from '../api';
 import { iconButton } from '../controls';
@@ -14,17 +15,35 @@ import { confirmModal, formatNumber, h, mount, paragraphs, toast } from '../dom'
 import { modelOptions } from './options';
 import { createVolumeExportControl } from './volumeExport';
 
+export interface DrawerHpState {
+  tokens: TokenInfo | null;
+  error: boolean;
+  alertActive: boolean;
+  disabled: boolean;
+  inDialogue: boolean;
+}
+
 export interface DrawerHooks {
   getSession(): Session;
   getPages?(): Page[];
   getArchives(): Archive[];
   getArchivedPages?(): ArchivedPageSummary[];
+  /** Estado atual do HP e da compactação para exibir no topo da aba Índice. */
+  getHpState?(): DrawerHpState;
+  /** Abre o modal de compactação da crônica. */
+  onCompact?(): void;
   /** Rola o Tomo até o início da página ativa selecionada no índice. */
   onSelectPage?(pageId: string): void;
   /** Sessão atualizada pelo servidor (após salvar). */
   onSessionSaved(session: Session): void;
   onClose?: () => void;
 }
+
+const HP_COLORS: Record<TokenInfo['state'], string> = {
+  green: 'bg-hp-ok',
+  yellow: 'bg-hp-warn',
+  red: 'bg-hp-low',
+};
 
 const readLabel = (n: number): string => (n === 1 ? 'Ler a página' : `Ler as ${formatNumber(n)} páginas`);
 
@@ -42,7 +61,7 @@ const TABS: { id: Tab; label: string; icon: IconName }[] = [
  * Gaveta de Contexto (docs/interface.md#o-tome-e-a-doca): índice de páginas, edição do mundo, regras do Narrador,
  * modelo/limite, voz e leitura dos volumes arquivados. Salvar dispara `onSessionSaved`, que recalcula o HP (docs/narrador.md#hp-do-narrador).
  */
-export function createDrawer(hooks: DrawerHooks): { el: HTMLElement; refresh(): void } {
+export function createDrawer(hooks: DrawerHooks): { el: HTMLElement; refresh(): void; refreshIndex(): void } {
   let tab: Tab = 'indice';
   let showArchivedPages = false;
   let models: ModelsInfo | null = null;
@@ -141,7 +160,62 @@ export function createDrawer(hooks: DrawerHooks): { el: HTMLElement; refresh(): 
       switchInput,
     );
 
-    const sections: HTMLElement[] = [toggleRow];
+    const sections: HTMLElement[] = [];
+
+    if (hooks.getHpState && hooks.onCompact) {
+      const hp = hooks.getHpState();
+      const hpEl = !hp.tokens
+        ? h(
+            'p',
+            { class: 'text-xs text-muted' },
+            hp.error ? 'HP do contexto indisponível (verifique a chave da API).' : 'Calculando o HP do contexto…',
+          )
+        : (() => {
+            const pct = Math.max(0, Math.min(100, hp.tokens.hp_percent));
+            return h(
+              'div',
+              { class: 'space-y-1', title: `Modelo: ${hp.tokens.model}` },
+              h(
+                'div',
+                { class: 'flex items-center justify-between gap-2 text-xs' },
+                h('span', { class: 'font-display uppercase tracking-wider text-muted' }, 'HP'),
+                h(
+                  'span',
+                  { class: 'whitespace-nowrap text-muted' },
+                  `${pct.toFixed(0)}% — ${formatNumber(hp.tokens.tokens_used)} / ${formatNumber(hp.tokens.token_limit)} tokens`,
+                ),
+              ),
+              h(
+                'div',
+                {
+                  class: 'h-2 w-full overflow-hidden rounded bg-panel ring-1 ring-line',
+                  role: 'progressbar',
+                  'aria-valuemin': '0',
+                  'aria-valuemax': '100',
+                  'aria-valuenow': String(Math.round(pct)),
+                  'aria-label': 'HP do contexto',
+                },
+                h('div', { class: `h-full transition-all ${HP_COLORS[hp.tokens.state]}`, style: `width:${pct}%` }),
+              ),
+            );
+          })();
+      const compactBtn = h(
+        'button',
+        {
+          class: `btn w-full ${hp.alertActive && !hp.inDialogue ? 'btn-pulse' : ''}`,
+          type: 'button',
+          disabled: hp.disabled || hp.inDialogue,
+          title: hp.inDialogue ? 'Encerre o diálogo antes de compactar.' : 'Resume os capítulos antigos para liberar contexto',
+          onClick: () => hooks.onCompact?.(),
+        },
+        'Compactar Crônica',
+      );
+      sections.push(
+        h('div', { class: 'space-y-2.5 rounded border border-line bg-main p-3', 'data-index-hp': 'true' }, hpEl, compactBtn),
+      );
+    }
+
+    sections.push(toggleRow);
 
     if (showArchivedPages) {
       if (archives.length === 0) {
@@ -515,6 +589,9 @@ export function createDrawer(hooks: DrawerHooks): { el: HTMLElement; refresh(): 
     refresh() {
       renderTabs();
       renderContent();
+    },
+    refreshIndex() {
+      if (tab === 'indice') renderIndexTab();
     },
   };
 }

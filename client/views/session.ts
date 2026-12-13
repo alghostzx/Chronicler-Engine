@@ -75,12 +75,6 @@ interface Ghost {
   keepLater?: boolean;
 }
 
-const HP_COLORS: Record<TokenInfo['state'], string> = {
-  green: 'bg-hp-ok',
-  yellow: 'bg-hp-warn',
-  red: 'bg-hp-low',
-};
-
 /**
  * Tela da sessão: Tome Interativo (uma folha por página), Gaveta de Contexto e Doca de Ação
  * (docs/interface.md#o-tome-e-a-doca). Retorna a função de limpeza chamada pelo roteador ao sair da tela.
@@ -166,11 +160,25 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
   const titleEl = h('h1', { class: 'min-w-0 flex-1 truncate font-display text-lg text-strong' }, session().title);
   const drawerWrap = h('div', { class: 'hidden absolute inset-y-0 right-0 z-30 w-full max-w-md lg:static lg:z-auto lg:w-[26rem] lg:max-w-none' });
 
+  const hpAlertPercent = (): number => detail.hp_alert_percent ?? 20;
+  const isHpAlertActive = (): boolean => {
+    const limit = hpAlertPercent();
+    return !!tokens && limit > 0 && tokens.hp_percent <= limit;
+  };
+
   const drawer = createDrawer({
     getSession: session,
     getPages: () => detail.pages,
     getArchives: () => detail.archives,
     getArchivedPages: () => detail.archived_pages ?? [],
+    getHpState: () => ({
+      tokens,
+      error: tokensError,
+      alertActive: isHpAlertActive(),
+      disabled: busy,
+      inDialogue: !!dlg,
+    }),
+    onCompact: () => void compactChronicle(),
     onSelectPage: (pageId) => {
       const reduce = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
       const isDesktop = typeof matchMedia === 'function' && matchMedia('(min-width: 1024px)').matches;
@@ -286,7 +294,10 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
     } catch {
       tokensError = true;
     }
-    if (!disposed) renderDock();
+    if (!disposed) {
+      drawer.refreshIndex();
+      renderDock();
+    }
   }
 
   async function reloadDetail(): Promise<void> {
@@ -745,7 +756,7 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
               disabled: locked,
               onClick: () => void cancelDialogue(),
             },
-            'Descartar',
+            'Cancelar diálogo',
           ),
           h(
             'button',
@@ -956,30 +967,35 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
   let dialogueInput = '';
   let dockTa: HTMLTextAreaElement | null = null;
   const DRAFT_BOX_BASE =
-    'w-0 min-w-full overflow-hidden text-ellipsis whitespace-nowrap rounded border border-line bg-main px-1 py-0.5 text-center text-[10px] leading-tight';
+    'inline-flex items-center rounded border border-line bg-main px-2.5 py-1.5 text-xs leading-tight whitespace-nowrap';
   const draftStatusEl = h('div', { class: `${DRAFT_BOX_BASE} text-muted`, 'aria-live': 'polite', 'data-draft-status': 'idle' });
   const paintDraftStatus = (st: DraftStatus): void => {
     draftStatusEl.setAttribute('data-draft-status', st);
     if (dlg) {
-      draftStatusEl.textContent = '';
+      mount(draftStatusEl);
       draftStatusEl.removeAttribute('title');
       draftStatusEl.className = 'hidden';
       return;
     }
     if (st === 'saving') {
-      draftStatusEl.textContent = 'Rascunho: 🔄';
+      draftStatusEl.textContent = 'Rascunho: 🟡';
       draftStatusEl.title = 'Salvando rascunho no servidor…';
       draftStatusEl.className = `${DRAFT_BOX_BASE} text-muted`;
     } else if (st === 'saved') {
-      draftStatusEl.textContent = 'Rascunho: 🆗';
+      draftStatusEl.textContent = 'Rascunho: 🟢';
       draftStatusEl.title = 'Rascunho salvo no servidor';
       draftStatusEl.className = `${DRAFT_BOX_BASE} text-muted`;
     } else if (st === 'error') {
-      draftStatusEl.textContent = 'Rascunho: ⚠️';
+      draftStatusEl.textContent = 'Rascunho: ⛔';
       draftStatusEl.title = 'Sem conexão — rascunho mantido neste navegador';
       draftStatusEl.className = `${DRAFT_BOX_BASE} text-hp-warn`;
     } else {
-      draftStatusEl.textContent = 'Rascunho: 🆕';
+      mount(
+        draftStatusEl,
+        'Rascunho: ',
+        h('span', { class: 'draft-dot-dark', 'aria-hidden': 'true' }, '⚪'),
+        h('span', { class: 'draft-dot-light', 'aria-hidden': 'true' }, '⚫'),
+      );
       draftStatusEl.title = 'Sem rascunho salvo';
       draftStatusEl.className = `${DRAFT_BOX_BASE} text-muted`;
     }
@@ -989,23 +1005,6 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
     serverDraft: detail.session.draft_prompt ?? '',
     onStatusChange: paintDraftStatus,
   });
-  function hpBar(): HTMLElement {
-    if (!tokens) {
-      return h('p', { class: 'text-xs text-muted' }, tokensError ? 'HP do contexto indisponível (verifique a chave da API).' : 'Calculando o HP do contexto…');
-    }
-    const pct = Math.max(0, Math.min(100, tokens.hp_percent));
-    return h(
-      'div',
-      { class: 'flex items-center gap-3', title: `Modelo: ${tokens.model}` },
-      h('span', { class: 'font-display text-xs uppercase tracking-wider text-muted' }, 'HP'),
-      h(
-        'div',
-        { class: 'h-2 flex-1 overflow-hidden rounded bg-main ring-1 ring-line', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(Math.round(pct)), 'aria-label': 'HP do contexto' },
-        h('div', { class: `h-full transition-all ${HP_COLORS[tokens.state]}`, style: `width:${pct}%` }),
-      ),
-      h('span', { class: 'whitespace-nowrap text-xs text-muted' }, `${pct.toFixed(0)}% — ${formatNumber(tokens.tokens_used)} / ${formatNumber(tokens.token_limit)} tokens`),
-    );
-  }
 
   function renderDock(): void {
     const hadFocus = !!dockTa && document.activeElement === dockTa;
@@ -1017,7 +1016,7 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
     const multi = !!dlg && ((dlg.dialogue.participants?.length ?? 0) > 1 || dlg.dialogue.npc_name.includes(' e '));
     const ta = autoGrow(
       h('textarea', {
-        class: 'input min-h-[3.5rem] flex-1 resize-y font-reading',
+        class: 'input min-h-[3.5rem] w-full resize-y font-reading',
         rows: '2',
         value: inDialogue ? dialogueInput : draftSync.value,
         disabled: busy || (inDialogue && (dlg!.waiting || setupPending)),
@@ -1044,98 +1043,132 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
         void submit();
       }
     });
-    const send = h(
-      'button',
-      {
-        class: 'btn btn-primary min-h-[3.5rem] self-end px-5',
-        type: 'button',
-        disabled: busy || (inDialogue && (dlg!.waiting || setupPending)),
-        onClick: () => void submit(),
-      },
-      preparingDialogue ? 'Preparando diálogo…' : busy ? 'Narrando…' : inDialogue ? 'Falar' : 'Enviar',
-    );
-    const passBtn =
-      inDialogue && !setupPending
-        ? h(
-            'button',
-            {
-              class: 'btn min-h-[3.5rem] self-end px-3 text-sm',
-              type: 'button',
-              disabled: busy || dlg!.waiting,
-              title: multi
-                ? 'Ficar em silêncio nesta rodada e deixar os personagens conversarem ou reagirem'
-                : `Ficar em silêncio nesta rodada e deixar ${dlg!.dialogue.npc_name} falar ou reagir`,
-              onClick: () => void passDialogueTurn(),
-            },
-            'Passar a vez',
-          )
-        : null;
-
-    const red = tokens?.state === 'red';
-    const compact = h(
-      'button',
-      {
-        class: `btn ${red && !inDialogue ? 'btn-pulse' : ''}`,
-        type: 'button',
-        disabled: busy || inDialogue,
-        title: inDialogue ? 'Encerre o diálogo antes de compactar.' : 'Resume os capítulos antigos para liberar contexto',
-        onClick: () => void compactChronicle(),
-      },
-      'Compactar Crônica',
-    );
 
     const redoing = redoTarget();
     const dlgLocked = busy || !!dlg?.waiting;
-    const dialogueBar = preparingDialogue
-      ? h(
-          'div',
-          { class: 'mb-2 flex items-center gap-2 text-xs text-accent', 'aria-live': 'polite' },
-          icon('loader', 14),
-          h('span', { class: 'font-display uppercase tracking-wider' }, ghost!.status),
-        )
-      : dlg && setupPending
+    let topBar: HTMLElement;
+    let wantsEndRow: HTMLElement | null = null;
+
+    if (inDialogue && !setupPending) {
+      if (dlg!.wantsEnd) {
+        wantsEndRow = h(
+          'p',
+          { class: 'text-xs text-hp-warn', 'aria-live': 'polite' },
+          `${dlg!.dialogue.npc_name} ${multi ? 'desejam' : 'deseja'} encerrar a conversa.`,
+        );
+      }
+      const concludeBtn = h(
+        'button',
+        {
+          class: `btn w-full justify-center whitespace-nowrap px-2 py-1.5 text-xs sm:text-sm ${dlg!.wantsEnd ? 'btn-primary btn-pulse' : ''}`,
+          type: 'button',
+          disabled: dlgLocked,
+          title: redoing
+            ? `O Narrador escreve a página ${redoing.order_index} com as falas desta conversa (e as páginas seguintes são descartadas)`
+            : 'O Narrador escreve a página com as falas desta conversa, que ficam como foram ditas',
+          onClick: () => void concludeDialogue(),
+        },
+        redoing ? `Substituir pág. ${redoing.order_index}` : 'Encerrar diálogo',
+      );
+      const cancelBtn = h(
+        'button',
+        {
+          class: 'btn btn-danger w-full justify-center whitespace-nowrap px-2 py-1.5 text-xs sm:text-sm',
+          type: 'button',
+          disabled: dlgLocked,
+          onClick: () => void cancelDialogue(),
+        },
+        'Cancelar diálogo',
+      );
+      const passBtn = h(
+        'button',
+        {
+          class: 'btn w-full justify-center whitespace-nowrap px-2 py-1.5 text-xs sm:text-sm',
+          type: 'button',
+          disabled: dlgLocked,
+          title: multi
+            ? 'Ficar em silêncio nesta rodada e deixar os personagens conversarem ou reagirem'
+            : `Ficar em silêncio nesta rodada e deixar ${dlg!.dialogue.npc_name} falar ou reagir`,
+          onClick: () => void passDialogueTurn(),
+        },
+        'Passar a vez',
+      );
+      const speakBtn = h(
+        'button',
+        {
+          class: 'btn btn-primary w-full justify-center whitespace-nowrap px-2 py-1.5 text-xs sm:text-sm',
+          type: 'button',
+          disabled: dlgLocked,
+          onClick: () => void submit(),
+        },
+        busy ? 'Narrando…' : 'Falar',
+      );
+      topBar = h(
+        'div',
+        { class: 'grid w-full grid-cols-2 gap-2 sm:grid-cols-4', 'data-dialogue-actions': 'true' },
+        concludeBtn,
+        cancelBtn,
+        passBtn,
+        speakBtn,
+      );
+    } else if (inDialogue && setupPending) {
+      topBar = h(
+        'div',
+        { class: 'flex flex-wrap items-center justify-between gap-2' },
+        h('span', { class: 'font-display text-sm text-accent' }, `Preparando diálogo — ${dlg!.dialogue.npc_name}`),
+        h(
+          'button',
+          {
+            class: 'btn btn-danger px-3 py-1.5 text-xs sm:text-sm',
+            type: 'button',
+            disabled: dlgLocked,
+            onClick: () => void cancelDialogue(),
+          },
+          'Cancelar diálogo',
+        ),
+      );
+    } else {
+      const alertBtn =
+        !preparingDialogue && isHpAlertActive()
+          ? h(
+              'button',
+              {
+                class: 'btn btn-danger btn-pulse mr-auto px-2.5 py-1.5 text-xs whitespace-nowrap',
+                type: 'button',
+                disabled: busy,
+                'data-hp-alert': 'true',
+                title: `HP do contexto em ${Math.round(tokens!.hp_percent)}% (limite de alerta: ${hpAlertPercent()}%). Clique para compactar a crônica.`,
+                onClick: () => void compactChronicle(),
+              },
+              `HP baixo (${Math.round(tokens!.hp_percent)}%) — Compactar`,
+            )
+          : null;
+      const prepStatus = preparingDialogue
         ? h(
             'div',
-            { class: 'mb-2 flex flex-wrap items-center gap-2' },
-            h('span', { class: 'font-display text-sm text-accent' }, `Preparando diálogo — ${dlg.dialogue.npc_name}`),
-            h('button', { class: 'btn btn-danger', type: 'button', disabled: dlgLocked, onClick: () => void cancelDialogue() }, 'Descartar'),
+            { class: 'mr-auto flex items-center gap-2 text-xs text-accent', 'aria-live': 'polite' },
+            icon('loader', 14),
+            h('span', { class: 'font-display uppercase tracking-wider' }, ghost!.status),
           )
-        : dlg
-          ? h(
-            'div',
-            { class: 'mb-2 flex flex-wrap items-center gap-2' },
-            h('span', { class: 'font-display text-sm text-accent' }, `${redoing ? 'Refazendo diálogo — ' : ''}Falando com: ${dlg.dialogue.npc_name}`),
-          dlg.wantsEnd
-            ? h('span', { class: 'text-xs text-hp-warn' }, `${dlg.dialogue.npc_name} ${multi ? 'desejam' : 'deseja'} encerrar a conversa.`)
-            : null,
-          h(
-            'button',
-            {
-              class: `btn ${dlg.wantsEnd ? 'btn-primary btn-pulse' : ''}`,
-              type: 'button',
-              disabled: dlgLocked,
-              title: redoing
-                ? `O Narrador escreve a página ${redoing.order_index} com as falas desta conversa (e as páginas seguintes são descartadas)`
-                : 'O Narrador escreve a página com as falas desta conversa, que ficam como foram ditas',
-              onClick: () => void concludeDialogue(),
-            },
-            redoing ? `Encerrar e substituir a página ${redoing.order_index}` : 'Encerrar diálogo',
-          ),
-          h('button', { class: 'btn btn-danger', type: 'button', disabled: dlgLocked, onClick: () => void cancelDialogue() }, 'Descartar'),
-        )
-      : null;
+        : null;
+      const send = h(
+        'button',
+        {
+          class: 'btn btn-primary px-4 py-1.5 text-xs sm:text-sm whitespace-nowrap',
+          type: 'button',
+          disabled: busy,
+          onClick: () => void submit(),
+        },
+        preparingDialogue ? 'Preparando diálogo…' : busy ? 'Narrando…' : 'Enviar',
+      );
+      topBar = h('div', { class: 'flex flex-wrap items-center justify-end gap-2' }, alertBtn, prepStatus, draftStatusEl, send);
+    }
 
-    const sendCol = h('div', { class: 'flex shrink-0 flex-col items-stretch justify-end gap-1' }, draftStatusEl, send);
     paintDraftStatus(draftSync.status);
+    drawer.refreshIndex();
     mount(
       dock,
-      h(
-        'div',
-        { class: 'mx-auto max-w-3xl space-y-2' },
-        h('div', { class: 'dock-meta flex flex-wrap items-center gap-x-3 gap-y-2' }, h('div', { class: 'min-w-[16rem] flex-1' }, hpBar()), compact),
-        dialogueBar,
-        h('div', { class: 'flex gap-2' }, ta, sendCol, passBtn),
-      ),
+      h('div', { class: 'mx-auto max-w-3xl space-y-2' }, wantsEndRow, topBar, ta),
     );
     // Preserva foco e cursor quando a doca é reconstruída (ex.: HP recalculado enquanto o jogador digita).
     if (hadFocus) {

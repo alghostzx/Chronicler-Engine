@@ -64,6 +64,23 @@ describe('settings', () => {
     expect(off.statusCode).toBe(200);
     expect((await t.app.inject({ method: 'GET', url: '/api/settings' })).json().narrator_cache).toBe(false);
   });
+
+  it('hp_alert_percent começa em 20, valida 0..80 e persiste via PUT /api/settings/hp-alert', async () => {
+    const initial = (await t.app.inject({ method: 'GET', url: '/api/settings' })).json();
+    expect(initial.hp_alert_percent).toBe(20);
+
+    const set35 = await t.app.inject({ method: 'PUT', url: '/api/settings/hp-alert', payload: { hp_alert_percent: 35 } });
+    expect(set35.statusCode).toBe(200);
+    expect(set35.json()).toEqual({ hp_alert_percent: 35 });
+    expect((await t.app.inject({ method: 'GET', url: '/api/settings' })).json().hp_alert_percent).toBe(35);
+
+    const setZero = await t.app.inject({ method: 'PUT', url: '/api/settings/hp-alert', payload: { hp_alert_percent: 0 } });
+    expect(setZero.statusCode).toBe(200);
+    expect(setZero.json()).toEqual({ hp_alert_percent: 0 });
+
+    const invalid = await t.app.inject({ method: 'PUT', url: '/api/settings/hp-alert', payload: { hp_alert_percent: 90 } });
+    expect(invalid.statusCode).toBe(400);
+  });
 });
 
 describe('modelos', () => {
