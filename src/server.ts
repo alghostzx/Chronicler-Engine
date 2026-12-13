@@ -101,6 +101,8 @@ export async function buildApp(config: AppConfig, opts: BuildAppOptions = {}): P
       setHeaders(reply, filePath) {
         if (/\.(html|js|css|webmanifest)$/i.test(filePath)) {
           reply.header('Cache-Control', 'no-cache');
+        } else if (/\.woff2$/i.test(filePath)) {
+          reply.header('Cache-Control', 'public, max-age=31536000, immutable');
         }
       },
     });

@@ -25,7 +25,7 @@ COPY src ./src
 COPY client ./client
 COPY scripts ./scripts
 COPY public ./public
-RUN npm run build
+RUN NODE_ENV=production npm run build
 
 # --- Runtime enxuto: sem toolchain, sem devDependencies ---
 FROM node:22-alpine AS runner
