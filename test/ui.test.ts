@@ -865,8 +865,8 @@ describe('UI — sessão', () => {
     const brainTa = await waitFor(() => byLabel('Cérebro do personagem') as HTMLTextAreaElement | null, 'textarea do cérebro');
     const hintTa = byLabel('Direção autoral para gerar com IA') as HTMLTextAreaElement | null;
     expect(hintTa?.tagName).toBe('TEXTAREA');
-    expect(hintTa?.style.maxHeight).toBe('50vh');
-    expect(brainTa.style.maxHeight).toBe('50vh');
+    expect(hintTa?.style.maxHeight).toMatch(/^\d+px$/);
+    expect(brainTa.style.maxHeight).toMatch(/^\d+px$/);
     expect(brainTa.value).toBe('Você é um mercador cauteloso.');
     expect(button('Editar cérebro com IA')).toBeTruthy();
     expect(button('Gerar cérebro com IA')).toBeTruthy();
@@ -954,11 +954,11 @@ describe('UI — sessão', () => {
     );
   });
 
-  it('autoGrow: caixas de digitação (Nova Crônica e Doca) expandem até 50% da altura da tela e depois ligam barra de rolagem', async () => {
+  it('autoGrow: caixas de digitação (Nova Crônica e Doca) expandem até 50% da altura da tela e ligam rolagem ao redimensionar (teclado mobile)', async () => {
     Object.defineProperty(window, 'innerHeight', { value: 800, configurable: true, writable: true });
     await openNewChronicleFrame();
     const worldTa = byLabel('Contexto do mundo') as HTMLTextAreaElement;
-    expect(worldTa.style.maxHeight).toBe('50vh');
+    expect(worldTa.style.maxHeight).toBe('400px');
 
     // Simula conteúdo de 240px (< 400px = 50% de 800px): cresce sem rolagem
     Object.defineProperty(worldTa, 'scrollHeight', { value: 240, configurable: true });
@@ -974,10 +974,23 @@ describe('UI — sessão', () => {
 
     await openNewSession();
     const dockTa = byLabel('Instrução para o Narrador') as HTMLTextAreaElement;
-    expect(dockTa.style.maxHeight).toBe('50vh');
-    Object.defineProperty(dockTa, 'scrollHeight', { value: 500, configurable: true });
-    type(dockTa, 'Instrução longa...');
-    expect(dockTa.style.height).toBe('400px');
+    expect(dockTa.style.maxHeight).toBe('400px');
+    Object.defineProperty(dockTa, 'scrollHeight', { value: 300, configurable: true });
+    type(dockTa, 'Rascunho longo que cabe em tela cheia...');
+    expect(dockTa.style.height).toBe('300px');
+    expect(dockTa.style.overflowY).toBe('hidden');
+
+    // Teclado do celular abre → altura útil cai para 420px (maxPx = 210px): precisa encolher e ligar rolagem automaticamente!
+    Object.defineProperty(window, 'innerHeight', { value: 420, configurable: true, writable: true });
+    window.dispatchEvent(new Event('resize'));
+    expect(dockTa.style.maxHeight).toBe('210px');
+    expect(dockTa.style.height).toBe('210px');
     expect(dockTa.style.overflowY).toBe('auto');
+
+    // Teclado fecha → volta para 800px e desliga a rolagem desnecessária
+    Object.defineProperty(window, 'innerHeight', { value: 800, configurable: true, writable: true });
+    window.dispatchEvent(new Event('resize'));
+    expect(dockTa.style.height).toBe('300px');
+    expect(dockTa.style.overflowY).toBe('hidden');
   });
 });

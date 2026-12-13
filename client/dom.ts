@@ -248,14 +248,44 @@ export function formatActionLine(speaker: string, actionText: string): string {
   return `${cleanSpeaker} ${cleanAction}`;
 }
 
+/** Altura útil real da janela (considerando `visualViewport` quando o teclado virtual do celular abre). */
+function effectiveViewportHeight(): number {
+  if (typeof window === 'undefined') return 800;
+  const winH = window.innerHeight > 0 ? window.innerHeight : 800;
+  const vvH = window.visualViewport?.height;
+  return vvH && vvH > 0 ? Math.min(vvH, winH) : winH;
+}
+
+const autoGrowTargets = new Set<{ ta: HTMLTextAreaElement; maxViewportFraction: number }>();
+let autoGrowResizeAttached = false;
+
+function syncAllAutoGrow(): void {
+  for (const entry of autoGrowTargets) {
+    if (!entry.ta.isConnected) {
+      autoGrowTargets.delete(entry);
+      continue;
+    }
+    syncAutoGrow(entry.ta, entry.maxViewportFraction);
+  }
+}
+
+function ensureAutoGrowResizeListener(): void {
+  if (autoGrowResizeAttached || typeof window === 'undefined') return;
+  autoGrowResizeAttached = true;
+  window.addEventListener('resize', syncAllAutoGrow);
+  window.addEventListener('orientationchange', syncAllAutoGrow);
+  window.visualViewport?.addEventListener('resize', syncAllAutoGrow);
+}
+
 /**
- * Ajusta a altura de uma `<textarea>` ao seu conteúdo até um teto proporcional à altura da janela
- * (por padrão 50% da tela, `50vh`), ativando a barra de rolagem vertical apenas quando ultrapassar o limite.
+ * Ajusta a altura de uma `<textarea>` ao seu conteúdo até um teto proporcional à altura útil da
+ * janela (por padrão 50%), ativando a barra de rolagem vertical sempre que ultrapassar o limite —
+ * inclusive quando a altura útil encolhe porque o teclado virtual do celular foi aberto.
  */
 export function syncAutoGrow(ta: HTMLTextAreaElement, maxViewportFraction = 0.5): void {
-  const vh = typeof window !== 'undefined' && window.innerHeight > 0 ? window.innerHeight : 800;
+  const vh = effectiveViewportHeight();
   const maxPx = Math.max(120, Math.floor(vh * maxViewportFraction));
-  ta.style.maxHeight = `${Math.round(maxViewportFraction * 100)}vh`;
+  ta.style.maxHeight = `${maxPx}px`;
   ta.style.height = 'auto';
   const scrollH = ta.scrollHeight;
   if (scrollH > 0) {
@@ -268,6 +298,8 @@ export function syncAutoGrow(ta: HTMLTextAreaElement, maxViewportFraction = 0.5)
 export function autoGrow(ta: HTMLTextAreaElement, maxViewportFraction = 0.5): HTMLTextAreaElement {
   const sync = () => syncAutoGrow(ta, maxViewportFraction);
   ta.addEventListener('input', sync);
+  ensureAutoGrowResizeListener();
+  autoGrowTargets.add({ ta, maxViewportFraction });
   sync();
   if (typeof requestAnimationFrame === 'function') {
     requestAnimationFrame(sync);
