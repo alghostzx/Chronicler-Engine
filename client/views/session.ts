@@ -967,7 +967,7 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
   let dialogueInput = '';
   let dockTa: HTMLTextAreaElement | null = null;
   const DRAFT_BOX_BASE =
-    'inline-flex items-center rounded border border-line bg-main px-2.5 py-1.5 text-xs leading-tight whitespace-nowrap';
+    'inline-flex items-center self-stretch rounded border border-line bg-main px-2.5 text-xs leading-tight whitespace-nowrap';
   const draftStatusEl = h('div', { class: `${DRAFT_BOX_BASE} text-muted`, 'aria-live': 'polite', 'data-draft-status': 'idle' });
   const paintDraftStatus = (st: DraftStatus): void => {
     draftStatusEl.setAttribute('data-draft-status', st);
@@ -1161,7 +1161,7 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
         },
         preparingDialogue ? 'Preparando diálogo…' : busy ? 'Narrando…' : 'Enviar',
       );
-      topBar = h('div', { class: 'flex flex-wrap items-center justify-end gap-2' }, alertBtn, prepStatus, draftStatusEl, send);
+      topBar = h('div', { class: 'flex flex-wrap items-stretch justify-end gap-2' }, alertBtn, prepStatus, draftStatusEl, send);
     }
 
     paintDraftStatus(draftSync.status);
