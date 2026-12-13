@@ -17,6 +17,7 @@ import {
   autoGrow,
   confirmModal,
   countPages,
+  focusFieldOnDesktop,
   formatActionLine,
   formatNumber,
   h,
@@ -466,7 +467,7 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
         toast((err as Error).message, 'error');
       }
     });
-    queueMicrotask(() => ta.focus());
+    queueMicrotask(() => focusFieldOnDesktop(ta));
     return h(
       'section',
       { class: 'page-card is-editing', 'data-page-id': b.id, 'data-page-index': String(b.order_index) },
@@ -967,13 +968,13 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
   let dialogueInput = '';
   let dockTa: HTMLTextAreaElement | null = null;
   const DRAFT_BOX_BASE =
-    'tip tip-up tip-end inline-flex h-9 w-9 shrink-0 items-center justify-center rounded border border-line bg-main p-0 cursor-default focus-visible:border-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent';
+    'tip tip-up tip-end tip-mobile-start inline-flex h-11 w-11 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded border border-line bg-main p-0 cursor-default focus-visible:border-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent';
   const draftDotSvg = (kind: DraftStatus): SVGSVGElement => {
     const ns = 'http://www.w3.org/2000/svg';
     const svg = document.createElementNS(ns, 'svg');
     svg.setAttribute('viewBox', '0 0 16 16');
-    svg.setAttribute('width', '12');
-    svg.setAttribute('height', '12');
+    svg.setAttribute('width', '14');
+    svg.setAttribute('height', '14');
     svg.setAttribute('aria-hidden', 'true');
     const circle = document.createElementNS(ns, 'circle');
     circle.setAttribute('cx', '8');
@@ -1106,7 +1107,7 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
       const concludeBtn = h(
         'button',
         {
-          class: `btn w-full justify-center whitespace-nowrap px-2 py-1.5 text-xs sm:text-sm ${dlg!.wantsEnd ? 'btn-primary btn-pulse' : ''}`,
+          class: `btn h-11 sm:h-9 w-full justify-center whitespace-nowrap px-2 py-0 text-xs sm:text-sm ${dlg!.wantsEnd ? 'btn-primary btn-pulse' : ''}`,
           type: 'button',
           disabled: dlgLocked,
           title: redoing
@@ -1119,7 +1120,7 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
       const cancelBtn = h(
         'button',
         {
-          class: 'btn btn-danger w-full justify-center whitespace-nowrap px-2 py-1.5 text-xs sm:text-sm',
+          class: 'btn btn-danger h-11 sm:h-9 w-full justify-center whitespace-nowrap px-2 py-0 text-xs sm:text-sm',
           type: 'button',
           disabled: dlgLocked,
           onClick: () => void cancelDialogue(),
@@ -1129,7 +1130,7 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
       const passBtn = h(
         'button',
         {
-          class: 'btn w-full justify-center whitespace-nowrap px-2 py-1.5 text-xs sm:text-sm',
+          class: 'btn h-11 sm:h-9 w-full justify-center whitespace-nowrap px-2 py-0 text-xs sm:text-sm',
           type: 'button',
           disabled: dlgLocked,
           title: multi
@@ -1142,7 +1143,7 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
       const speakBtn = h(
         'button',
         {
-          class: 'btn btn-primary w-full justify-center whitespace-nowrap px-2 py-1.5 text-xs sm:text-sm',
+          class: 'btn btn-primary h-11 sm:h-9 w-full justify-center whitespace-nowrap px-2 py-0 text-xs sm:text-sm',
           type: 'button',
           disabled: dlgLocked,
           onClick: () => void submit(),
@@ -1165,7 +1166,7 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
         h(
           'button',
           {
-            class: 'btn btn-danger px-3 py-1.5 text-xs sm:text-sm',
+            class: 'btn btn-danger h-11 sm:h-9 px-3 py-0 text-xs sm:text-sm',
             type: 'button',
             disabled: dlgLocked,
             onClick: () => void cancelDialogue(),
@@ -1179,7 +1180,7 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
           ? h(
               'button',
               {
-                class: 'btn btn-danger btn-pulse mr-auto px-2.5 py-1.5 text-xs whitespace-nowrap',
+                class: 'btn btn-danger btn-pulse w-full sm:w-auto sm:mr-auto h-10 sm:h-9 px-2.5 py-0 text-xs whitespace-nowrap',
                 type: 'button',
                 disabled: busy,
                 'data-hp-alert': 'true',
@@ -1192,7 +1193,7 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
       const prepStatus = preparingDialogue
         ? h(
             'div',
-            { class: 'mr-auto flex items-center gap-2 text-xs text-accent', 'aria-live': 'polite' },
+            { class: 'w-full sm:w-auto sm:mr-auto flex items-center gap-2 text-xs text-accent', 'aria-live': 'polite' },
             icon('loader', 14),
             h('span', { class: 'font-display uppercase tracking-wider' }, ghost!.status),
           )
@@ -1200,14 +1201,14 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
       const send = h(
         'button',
         {
-          class: 'btn btn-primary h-9 px-4 text-xs sm:text-sm whitespace-nowrap',
+          class: 'btn btn-primary h-11 sm:h-9 w-[calc(50%-0.25rem)] sm:w-auto justify-center px-4 py-0 text-xs sm:text-sm whitespace-nowrap',
           type: 'button',
           disabled: busy,
           onClick: () => void submit(),
         },
         preparingDialogue ? 'Preparando diálogo…' : busy ? 'Narrando…' : 'Enviar',
       );
-      topBar = h('div', { class: 'flex flex-wrap items-center justify-end gap-2' }, alertBtn, prepStatus, draftStatusEl, send);
+      topBar = h('div', { class: 'flex flex-wrap items-center justify-between gap-2 sm:justify-end' }, alertBtn, prepStatus, draftStatusEl, send);
     }
 
     paintDraftStatus(draftSync.status);
@@ -1221,7 +1222,7 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
       ta.focus();
       ta.setSelectionRange(selStart, selEnd);
     } else if (!busy && !(inDialogue && dlg!.waiting) && document.activeElement === document.body && !editingId && !document.querySelector('[role=dialog]')) {
-      ta.focus();
+      focusFieldOnDesktop(ta);
     }
     dockTa = ta;
   }

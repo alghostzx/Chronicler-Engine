@@ -113,7 +113,9 @@ export function openModal(
     if (at >= 0) modalStack.splice(at, 1);
     document.removeEventListener('keydown', onKey);
     backdrop.remove();
-    previouslyFocused?.focus?.();
+    if (!(isTouchViewport() && previouslyFocused && (previouslyFocused.tagName === 'TEXTAREA' || previouslyFocused.tagName === 'INPUT'))) {
+      previouslyFocused?.focus?.();
+    }
     opts.onClose?.();
   };
   const onKey = (e: KeyboardEvent) => {
@@ -125,8 +127,26 @@ export function openModal(
   modalStack.push(close);
   document.addEventListener('keydown', onKey);
   document.body.appendChild(backdrop);
-  (dialog.querySelector('textarea, input, select, button, a[href]') as HTMLElement | null)?.focus();
+  const initialFocusSelector = isTouchViewport()
+    ? 'button, a[href]'
+    : 'textarea, input, select, button, a[href]';
+  (dialog.querySelector(initialFocusSelector) as HTMLElement | null)?.focus();
   return { close, body };
+}
+
+/**
+ * Indica ambiente touch/celular onde focar programaticamente campos de texto abriria o teclado virtual
+ * sem o usuário pedir. Usado para nunca disparar teclado automaticamente no celular.
+ */
+export function isTouchViewport(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+  return window.matchMedia('(pointer: coarse)').matches || window.matchMedia('(max-width: 639px)').matches;
+}
+
+/** Foca um campo editável apenas em desktop (nunca abre o teclado virtual no celular). */
+export function focusFieldOnDesktop(el: HTMLElement | null | undefined): void {
+  if (!el || isTouchViewport()) return;
+  el.focus();
 }
 
 /** Confirmação com botões pt-BR. Resolve `true` se o usuário confirmar. */

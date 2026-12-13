@@ -1,5 +1,5 @@
 import { api, ApiError, type CompactionPreview, type Page } from '../api';
-import { h, openModal, toast } from '../dom';
+import { focusFieldOnDesktop, h, openModal, toast } from '../dom';
 
 /** Calcula a página limite sugerida (~75% do peso em caracteres, preservando ao menos a última página). */
 export function suggestCompactionEndIndex(pages: Pick<Page, 'order_index' | 'generated_text'>[]): number {
@@ -136,7 +136,7 @@ export async function openCompaction(
           ),
           ta,
         );
-        ta.focus();
+        focusFieldOnDesktop(ta);
       } catch (err) {
         const message = err instanceof ApiError ? err.message : 'Falha ao compactar a crônica.';
         toast(message, 'error');
@@ -194,7 +194,7 @@ export async function openCompaction(
           ),
           ta,
         );
-        ta.focus();
+        focusFieldOnDesktop(ta);
       } catch (err) {
         const message = err instanceof ApiError ? err.message : 'Falha ao refinar a sinopse.';
         toast(message, 'error');

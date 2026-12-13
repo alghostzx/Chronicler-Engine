@@ -386,6 +386,13 @@
     right: 0;
     transform: none;
   }
+  @media (max-width: 639px) {
+    .tip.tip-mobile-start::after {
+      left: 0;
+      right: auto;
+      transform: none;
+    }
+  }
   .tip:hover::after,
   .tip:focus-visible::after,
   .tip[data-tip-open='true']::after {
