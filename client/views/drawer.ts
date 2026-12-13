@@ -6,22 +6,14 @@ import {
   type Page,
   type Session,
   type SettingsInfo,
-  type TokenInfo,
-  type TtsSettingsInfo,
 } from '../api';
-import { iconButton } from '../controls';
 import { icon, type IconName } from '../icons';
-import { confirmModal, formatNumber, h, mount, paragraphs, toast } from '../dom';
-import { modelOptions } from './options';
+import { formatNumber, h, mount, paragraphs, toast } from '../dom';
+import { renderIndexTabContent, type DrawerHpState } from './drawer/indexTab';
+import { renderOptionsTabContent } from './drawer/optionsTab';
 import { createVolumeExportControl } from './volumeExport';
 
-export interface DrawerHpState {
-  tokens: TokenInfo | null;
-  error: boolean;
-  alertActive: boolean;
-  disabled: boolean;
-  inDialogue: boolean;
-}
+export type { DrawerHpState } from './drawer/indexTab';
 
 export interface DrawerHooks {
   getSession(): Session;
@@ -38,12 +30,6 @@ export interface DrawerHooks {
   onSessionSaved(session: Session): void;
   onClose?: () => void;
 }
-
-const HP_COLORS: Record<TokenInfo['state'], string> = {
-  green: 'bg-hp-ok',
-  yellow: 'bg-hp-warn',
-  red: 'bg-hp-low',
-};
 
 const readLabel = (n: number): string => (n === 1 ? 'Ler a página' : `Ler as ${formatNumber(n)} páginas`);
 
@@ -126,168 +112,22 @@ export function createDrawer(hooks: DrawerHooks): { el: HTMLElement; refresh(): 
     mount(tabsBar, ...tabs);
   }
 
-  function indexDialogueBadge(npcName: string | null): HTMLElement {
-    return h(
-      'span',
-      { class: 'page-badge text-xs', 'data-index-badge': 'dialogue' },
-      icon('dialogue', 12),
-      npcName ? `Diálogo com ${npcName}` : 'Diálogo',
-    );
-  }
-
   function renderIndexTab() {
-    const session = hooks.getSession();
-    const pages = hooks.getPages?.() ?? [];
-    const archives = hooks.getArchives();
-    const archivedMeta = new Map((hooks.getArchivedPages?.() ?? []).map((p) => [p.order_index, p]));
-
-    const switchInput = h('input', {
-      type: 'checkbox',
-      role: 'switch',
-      class: 'h-4 w-4 cursor-pointer accent-[var(--accent)]',
-      checked: showArchivedPages,
-      'aria-label': 'Mostrar páginas arquivadas em crônicas',
-      onChange: () => {
-        showArchivedPages = switchInput.checked;
+    renderIndexTabContent({
+      container: content,
+      session: hooks.getSession(),
+      pages: hooks.getPages?.() ?? [],
+      archives: hooks.getArchives(),
+      archivedPages: hooks.getArchivedPages?.() ?? [],
+      showArchivedPages,
+      hpState: hooks.getHpState?.(),
+      onToggleArchived: (show) => {
+        showArchivedPages = show;
         renderIndexTab();
       },
+      onCompact: hooks.onCompact,
+      onSelectPage: hooks.onSelectPage,
     });
-
-    const toggleRow = h(
-      'label',
-      { class: 'flex cursor-pointer items-center justify-between gap-2 rounded border border-line bg-main px-3 py-2 text-xs text-ink' },
-      h('span', null, 'Mostrar páginas arquivadas em crônicas'),
-      switchInput,
-    );
-
-    const sections: HTMLElement[] = [];
-
-    if (hooks.getHpState && hooks.onCompact) {
-      const hp = hooks.getHpState();
-      const hpEl = !hp.tokens
-        ? h(
-            'p',
-            { class: 'text-xs text-muted' },
-            hp.error ? 'HP do contexto indisponível (verifique a chave da API).' : 'Calculando o HP do contexto…',
-          )
-        : (() => {
-            const pct = Math.max(0, Math.min(100, hp.tokens.hp_percent));
-            return h(
-              'div',
-              { class: 'space-y-1', title: `Modelo: ${hp.tokens.model}` },
-              h(
-                'div',
-                { class: 'flex items-center justify-between gap-2 text-xs' },
-                h('span', { class: 'font-display uppercase tracking-wider text-muted' }, 'HP'),
-                h(
-                  'span',
-                  { class: 'whitespace-nowrap text-muted' },
-                  `${pct.toFixed(0)}% — ${formatNumber(hp.tokens.tokens_used)} / ${formatNumber(hp.tokens.token_limit)} tokens`,
-                ),
-              ),
-              h(
-                'div',
-                {
-                  class: 'h-2 w-full overflow-hidden rounded bg-panel ring-1 ring-line',
-                  role: 'progressbar',
-                  'aria-valuemin': '0',
-                  'aria-valuemax': '100',
-                  'aria-valuenow': String(Math.round(pct)),
-                  'aria-label': 'HP do contexto',
-                },
-                h('div', { class: `h-full transition-all ${HP_COLORS[hp.tokens.state]}`, style: `width:${pct}%` }),
-              ),
-            );
-          })();
-      const compactBtn = h(
-        'button',
-        {
-          class: `btn w-full ${hp.alertActive && !hp.inDialogue ? 'btn-pulse' : ''}`,
-          type: 'button',
-          disabled: hp.disabled || hp.inDialogue,
-          title: hp.inDialogue ? 'Encerre o diálogo antes de compactar.' : 'Resume os capítulos antigos para liberar contexto',
-          onClick: () => hooks.onCompact?.(),
-        },
-        'Compactar Crônica',
-      );
-      sections.push(
-        h('div', { class: 'space-y-2.5 rounded border border-line bg-main p-3', 'data-index-hp': 'true' }, hpEl, compactBtn),
-      );
-    }
-
-    sections.push(toggleRow);
-
-    if (showArchivedPages) {
-      if (archives.length === 0) {
-        sections.push(h('p', { class: 'text-xs text-muted' }, 'Nenhuma página arquivada em crônicas ainda.'));
-      } else {
-        for (const a of archives) {
-          const items: HTMLElement[] = [];
-          for (let idx = a.covered_page_start_index; idx <= a.covered_page_end_index; idx++) {
-            const meta = archivedMeta.get(idx);
-            items.push(
-              h(
-                'a',
-                {
-                  href: `#/s/${session.id}/v/${a.volume_number}?p=${idx}`,
-                  class:
-                    'flex w-full items-center justify-between gap-2 rounded border border-line bg-main px-3 py-1.5 text-left font-display text-sm text-ink transition hover:border-accent hover:text-accent',
-                  'data-index-archived-page': String(idx),
-                  'data-index-volume': String(a.volume_number),
-                },
-                h('span', null, `Página ${idx}`),
-                meta?.kind === 'dialogue' ? indexDialogueBadge(meta.npc_name) : null,
-              ),
-            );
-          }
-          sections.push(
-            h(
-              'div',
-              { class: 'space-y-1.5' },
-              h(
-                'div',
-                { class: 'flex items-center gap-1.5 font-display text-xs uppercase tracking-wider text-muted' },
-                icon('book', 14),
-                h('span', null, `Volume ${a.volume_number}`),
-              ),
-              h('div', { class: 'space-y-1' }, ...items),
-            ),
-          );
-        }
-      }
-    }
-
-    if (pages.length === 0) {
-      sections.push(h('p', { class: 'text-sm text-muted' }, 'Nenhuma página no Tomo atual.'));
-    } else {
-      const activeItems = pages.map((p) =>
-        h(
-          'button',
-          {
-            type: 'button',
-            class:
-              'flex w-full items-center justify-between gap-2 rounded border border-line bg-main px-3 py-1.5 text-left font-display text-sm text-ink transition hover:border-accent hover:text-accent',
-            'data-index-page': String(p.order_index),
-            'data-index-page-id': p.id,
-            onClick: () => hooks.onSelectPage?.(p.id),
-          },
-          h('span', null, `Página ${p.order_index}`),
-          p.kind === 'dialogue' ? indexDialogueBadge(p.npc_name) : null,
-        ),
-      );
-      sections.push(
-        h(
-          'div',
-          { class: 'space-y-1.5' },
-          showArchivedPages && archives.length > 0
-            ? h('div', { class: 'font-display text-xs uppercase tracking-wider text-muted' }, 'Tomo atual')
-            : null,
-          h('div', { class: 'space-y-1' }, ...activeItems),
-        ),
-      );
-    }
-
-    mount(content, h('div', { class: 'space-y-4' }, ...sections));
   }
 
   function textareaTab(opts: {
@@ -366,174 +206,6 @@ export function createDrawer(hooks: DrawerHooks): { el: HTMLElement; refresh(): 
     );
   }
 
-  /** Aba unificada "Opções da Crônica": Modelo, Narração por voz e Compartilhamento por permalink. */
-  async function renderOptionsTab() {
-    const session = hooks.getSession();
-    mount(content, h('p', { class: 'text-sm text-muted' }, 'Carregando opções da crônica…'));
-    const [, tts] = await Promise.all([
-      (async () => {
-        try {
-          models ??= await api<ModelsInfo>('GET', '/api/models');
-        } catch (err) {
-          toast((err as Error).message, 'error');
-        }
-      })(),
-      (async (): Promise<TtsSettingsInfo | null> => {
-        try {
-          return await api<TtsSettingsInfo>('GET', '/api/settings/tts');
-        } catch (err) {
-          toast((err as Error).message, 'error');
-          return null;
-        }
-      })(),
-    ]);
-    if (tab !== 'opcoes') return;
-
-    const latest = hooks.getSession();
-    const modelSelect = h(
-      'select',
-      { class: 'input', 'aria-label': 'Modelo da sessão' },
-      ...(models ? modelOptions(models, latest.model, true) : [h('option', { value: '' }, 'Padrão global')]),
-    );
-    const limit = h('input', {
-      class: 'input',
-      type: 'number',
-      min: '1000',
-      max: '10000000',
-      step: '1000',
-      value: String(latest.token_limit),
-      'aria-label': 'Limite de tokens',
-    });
-
-    const currentVoice = latest.tts_auto === null ? 'inherit' : latest.tts_auto ? 'on' : 'off';
-    const voiceSelect = h(
-      'select',
-      { class: 'input', 'aria-label': 'Narração automática desta sessão' },
-      h('option', { value: 'inherit', selected: currentVoice === 'inherit' }, `Herdar o padrão global (${tts?.auto_default ? 'ligada' : 'desligada'})`),
-      h('option', { value: 'on', selected: currentVoice === 'on' }, 'Ligada: narrar cada página nova (inclusive as de diálogo)'),
-      h('option', { value: 'off', selected: currentVoice === 'off' }, 'Desligada: só narrar quando eu pedir'),
-    );
-
-    const shareSection = latest.share_enabled
-      ? h(
-          'section',
-          { class: 'space-y-2 border-t border-line pt-5', 'data-share-section': 'enabled' },
-          h('h3', { class: 'font-display text-xs uppercase tracking-wider text-strong' }, 'Compartilhamento (Permalinks)'),
-          h(
-            'p',
-            { class: 'inline-flex items-center gap-1.5 rounded border border-accent px-2.5 py-1 text-xs font-medium text-accent' },
-            icon('link', 14),
-            'Ativado permanentemente nesta crônica',
-          ),
-          h(
-            'p',
-            { class: 'text-xs text-muted' },
-            'Cada página (no Tome e nos volumes arquivados) exibe o botão de copiar permalink (/share/p/<id>). Para evitar quebrar links já compartilhados, esta opção não pode ser desligada.',
-          ),
-        )
-      : (() => {
-          const enableBtn = h(
-            'button',
-            { class: 'btn btn-primary', type: 'button', 'aria-label': 'Ativar compartilhamento por permalink' },
-            icon('link', 15),
-            'Ativar compartilhamento',
-          );
-          enableBtn.addEventListener('click', async () => {
-            const ok = await confirmModal(
-              'Ativar compartilhamento desta crônica?',
-              'Ao ativar, cada página desta crônica passará a ter um permalink público em /share/p/<id> (com capa temática) e o botão “Copiar permalink” aparecerá nas páginas. Para não quebrar links já compartilhados, esta opção é permanente e não poderá ser desligada depois.',
-              { confirmLabel: 'Ativar permanentemente' },
-            );
-            if (!ok) return;
-            enableBtn.disabled = true;
-            try {
-              const { session: updated } = await api<{ session: Session }>('POST', `/api/sessions/${latest.id}/share/enable`);
-              hooks.onSessionSaved(updated);
-              toast('Compartilhamento ativado. O botão de copiar permalink já aparece nas páginas.', 'success');
-              void renderOptionsTab();
-            } catch (err) {
-              enableBtn.disabled = false;
-              toast((err as Error).message, 'error');
-            }
-          });
-          return h(
-            'section',
-            { class: 'space-y-3 border-t border-line pt-5', 'data-share-section': 'disabled' },
-            h('h3', { class: 'font-display text-xs uppercase tracking-wider text-strong' }, 'Compartilhamento (Permalinks)'),
-            h(
-              'p',
-              { class: 'text-xs text-muted' },
-              'Habilita um link permanente por página em /share/p/<id> (com capa gerada no tema da crônica), ideal para importar páginas no ElevenReader ou compartilhar por link. Depois de ativado, não pode ser desligado.',
-            ),
-            enableBtn,
-          );
-        })();
-
-    void session;
-    mount(
-      content,
-      h(
-        'div',
-        { class: 'space-y-5' },
-        h(
-          'section',
-          { class: 'space-y-3' },
-          h('h3', { class: 'font-display text-xs uppercase tracking-wider text-strong' }, 'Modelo e limite de tokens'),
-          h('div', null, h('label', { class: 'label' }, 'Modelo desta sessão'), modelSelect),
-          h(
-            'div',
-            null,
-            h('label', { class: 'label' }, 'Limite de tokens'),
-            limit,
-            h('p', { class: 'mt-1 text-xs text-muted' }, 'Define o “HP” do contexto. Atual: ' + formatNumber(latest.token_limit) + ' tokens.'),
-          ),
-          h(
-            'button',
-            {
-              class: 'btn btn-primary',
-              type: 'button',
-              onClick: () => {
-                const n = Number(limit.value);
-                if (!Number.isInteger(n) || n < 1000) {
-                  toast('Informe um limite inteiro de pelo menos 1.000 tokens.', 'error');
-                  return;
-                }
-                void save({ model: modelSelect.value || null, token_limit: n }, 'Modelo e limite salvos.');
-              },
-            },
-            'Salvar modelo',
-          ),
-          h('p', { class: 'text-xs text-muted' }, 'A chave da API e o modelo padrão global ficam em “Opções”, no menu inicial.'),
-        ),
-        tts && !tts.enabled
-          ? null
-          : h(
-              'section',
-              { class: 'space-y-3 border-t border-line pt-5' },
-              h('h3', { class: 'font-display text-xs uppercase tracking-wider text-strong' }, 'Narração por voz'),
-              h('div', null, h('label', { class: 'label' }, 'Narração automática'), voiceSelect),
-              h(
-                'p',
-                { class: 'text-xs text-muted' },
-                'Ligada, o áudio de cada página nova é gerado em segundo plano pela voz configurada, e consome tokens de voz da API. Desligada, use o ícone de alto-falante de cada página para gerar o áudio quando quiser.',
-              ),
-              h(
-                'button',
-                {
-                  class: 'btn btn-primary',
-                  type: 'button',
-                  onClick: () =>
-                    void save({ tts_auto: voiceSelect.value === 'inherit' ? null : voiceSelect.value === 'on' }, 'Narração automática salva.'),
-                },
-                'Salvar voz',
-              ),
-              h('p', { class: 'text-xs text-muted' }, 'A voz, o estilo, o modelo de voz e o padrão global ficam em “Narração por voz”, em “Opções” no menu inicial.'),
-            ),
-        shareSection,
-      ),
-    );
-  }
-
   function renderArchiveTab() {
     const archives = hooks.getArchives();
     if (archives.length === 0) {
@@ -596,7 +268,17 @@ export function createDrawer(hooks: DrawerHooks): { el: HTMLElement; refresh(): 
         restore: ensureDefaultRules,
       });
     } else if (tab === 'opcoes') {
-      void renderOptionsTab();
+      void renderOptionsTabContent({
+        container: content,
+        getSession: hooks.getSession,
+        isActive: () => tab === 'opcoes',
+        getModels: () => models,
+        setModels: (m) => {
+          models = m;
+        },
+        save,
+        onSessionSaved: hooks.onSessionSaved,
+      });
     } else {
       renderArchiveTab();
     }
