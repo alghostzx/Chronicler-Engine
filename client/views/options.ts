@@ -47,6 +47,7 @@ export async function renderOptions(root: HTMLElement): Promise<void> {
   const keyBox = h('div');
   const defaultSelectHost = h('div');
   const cacheToggleHost = h('div');
+  const hpAlertHost = h('div');
   let models: ModelsInfo = { models: [], default_model: settings.default_model, effective_default_model: settings.default_model, available: false };
 
   async function loadModels(refresh = false): Promise<void> {
@@ -65,6 +66,7 @@ export async function renderOptions(root: HTMLElement): Promise<void> {
     renderKey();
     renderDefaultModel();
     renderNarratorCache();
+    renderHpAlert();
   };
 
   // --- Chave de API ---------------------------------------------------------------------------
@@ -205,6 +207,63 @@ export async function renderOptions(root: HTMLElement): Promise<void> {
     );
   }
 
+  // --- Alerta persistente de HP baixo ----------------------------------------------------------
+  function renderHpAlert() {
+    const input = h('input', {
+      type: 'number',
+      min: '0',
+      max: '80',
+      step: '5',
+      value: String(settings.hp_alert_percent ?? 20),
+      class: 'input w-24 text-sm',
+      'aria-label': 'Alerta de HP baixo (%)',
+    });
+    const save = async () => {
+      const n = Math.round(Number(input.value));
+      if (!Number.isFinite(n) || n < 0 || n > 80) {
+        input.value = String(settings.hp_alert_percent ?? 20);
+        toast('Informe um percentual entre 0 e 80.', 'error');
+        return;
+      }
+      input.disabled = true;
+      try {
+        const res = await api<{ hp_alert_percent: number }>('PUT', '/api/settings/hp-alert', { hp_alert_percent: n });
+        settings = { ...settings, hp_alert_percent: res.hp_alert_percent };
+        input.value = String(res.hp_alert_percent);
+        toast(
+          res.hp_alert_percent === 0
+            ? 'Alerta de HP baixo desativado.'
+            : `Alerta de HP baixo ajustado para ${res.hp_alert_percent}%.`,
+          'success',
+        );
+      } catch (err) {
+        input.value = String(settings.hp_alert_percent ?? 20);
+        toast((err as Error).message, 'error');
+      } finally {
+        input.disabled = false;
+      }
+    };
+    input.addEventListener('change', () => void save());
+    mount(
+      hpAlertHost,
+      h(
+        'div',
+        { class: 'flex flex-wrap items-center justify-between gap-3' },
+        h(
+          'div',
+          { class: 'min-w-0 flex-1 space-y-0.5' },
+          h('label', { class: 'block text-sm font-medium text-strong' }, 'Alerta persistente de HP baixo (%)'),
+          h(
+            'p',
+            { class: 'text-xs text-muted' },
+            'Quando o HP restante cair para este percentual ou menos, um aviso persistente com atalho para compactar aparece na Doca. Use 0 para desativar (padrão: 20%).',
+          ),
+        ),
+        h('div', { class: 'flex items-center gap-1.5' }, input, h('span', { class: 'text-sm text-muted' }, '%')),
+      ),
+    );
+  }
+
   document.title = 'Opções — Chronicler Engine';
   mount(
     root,
@@ -227,6 +286,7 @@ export async function renderOptions(root: HTMLElement): Promise<void> {
           keyBox,
           defaultSelectHost,
           cacheToggleHost,
+          hpAlertHost,
         ),
         createTtsSettingsCard(),
       ),

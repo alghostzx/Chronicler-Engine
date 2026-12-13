@@ -300,7 +300,7 @@ describe('UI — sessão', () => {
     await send('Entro na feira');
     await waitFor(() => button('Gerar cérebros e iniciar diálogo'), 'preparação de direção autoral');
     click(button('Gerar cérebros e iniciar diálogo')!);
-    await waitFor(() => text().includes('Falando com: Mercador'), 'modo diálogo');
+    await waitFor(() => !!button('Encerrar diálogo') && text().includes('Diálogo — Mercador'), 'modo diálogo');
 
     gateway.queue(npcJson('Olá, viajante!', true));
     await send('Bom dia', 'Falar');
@@ -313,7 +313,7 @@ describe('UI — sessão', () => {
     const callsBefore = gateway.requests.length;
     gateway.queue(narratorJson('O mercador abriu um sorriso.\n\n— Bom dia, — disse Aldric.\n\n— Olá, viajante! — saudou o mercador.'));
     click(button('Encerrar diálogo')!);
-    await waitFor(() => document.querySelectorAll('section.page-card[data-page-id]').length === 2 && !text().includes('Falando com'), 'diálogo encerrado');
+    await waitFor(() => document.querySelectorAll('section.page-card[data-page-id]').length === 2 && !button('Encerrar diálogo'), 'diálogo encerrado');
     expect(gateway.requests.length).toBe(callsBefore + 1);
     expect(gateway.requests.at(-1)!.userText).toContain('**Aldric:** Bom dia');
 
@@ -341,7 +341,7 @@ describe('UI — sessão', () => {
     await send('Entro na feira');
     await waitFor(() => button('Gerar cérebros e iniciar diálogo'), 'preparação de direção autoral');
     click(button('Gerar cérebros e iniciar diálogo')!);
-    await waitFor(() => text().includes('Falando com: Mercador'), 'modo diálogo');
+    await waitFor(() => !!button('Encerrar diálogo') && text().includes('Diálogo — Mercador'), 'modo diálogo');
     gateway.queue(npcJson('Olá, viajante!', false));
     await send('Bom dia', 'Falar');
     await waitFor(() => text().includes('Mercador: Olá, viajante!'), 'resposta do NPC');
@@ -349,7 +349,7 @@ describe('UI — sessão', () => {
     const bad = narratorJson('O mercador sorriu.\n\n— Bom dia.');
     gateway.queue(bad, bad, bad);
     click(button('Encerrar diálogo')!);
-    await waitFor(() => document.querySelector('[data-badge="dialogue"]') && !text().includes('Falando com'), 'fallback gravado');
+    await waitFor(() => document.querySelector('[data-badge="dialogue"]') && !button('Encerrar diálogo'), 'fallback gravado');
     expect(text()).toContain('conseguiu manter as falas intactas');
     const card = () => document.querySelector<HTMLElement>('section.page-card[data-page-index="2"]')!;
     expect(Array.from(card().querySelectorAll('.dialogue-speaker')).map((e) => e.textContent)).toEqual(['Aldric:', 'Mercador:']);
@@ -383,7 +383,7 @@ describe('UI — sessão', () => {
     await send('Entro na feira');
     await waitFor(() => button('Gerar cérebros e iniciar diálogo'), 'preparação de direção autoral');
     click(button('Gerar cérebros e iniciar diálogo')!);
-    await waitFor(() => text().includes('Falando com: Mercador'), 'modo diálogo');
+    await waitFor(() => !!button('Encerrar diálogo') && text().includes('Diálogo — Mercador'), 'modo diálogo');
     gateway.queue(npcJson('Olá, viajante!', false));
     await send('Bom dia', 'Falar');
     await waitFor(() => text().includes('Protagonista: Bom dia'), 'rótulo padrão do jogador');
@@ -407,13 +407,13 @@ describe('UI — sessão', () => {
     await waitFor(() => document.querySelector('[role=dialog]'), 'confirmação');
     expect(text()).toContain('a página seguinte será descartada');
     click(await waitFor(() => button('Refazer diálogo'), 'confirmar'));
-    await waitFor(() => text().includes('Refazendo diálogo — Falando com: Mercador'), 'novo diálogo ativo');
+    await waitFor(() => !!button(/Substituir pág\. 2/) && text().includes('Refazendo diálogo — Mercador'), 'novo diálogo ativo');
     expect(text()).toContain('Será substituída ao encerrar o novo diálogo');
     expect(document.querySelectorAll('section.page-card[data-page-id]').length).toBe(3); // nada foi apagado ainda
     expect(document.querySelector('section[data-page-index="3"]')!.classList.contains('is-dimmed')).toBe(true);
 
-    // Descartar: tudo continua como estava.
-    click(button('Descartar')!);
+    // Cancelar diálogo: tudo continua como estava.
+    click(button('Cancelar diálogo')!);
     click(await waitFor(() => Array.from(document.querySelectorAll('[role=dialog] button')).find((b) => b.textContent === 'Descartar'), 'confirmar descarte') as HTMLElement);
     await waitFor(() => !text().includes('Refazendo diálogo'), 'diálogo descartado');
     expect(text()).toContain('Salve!');
@@ -423,12 +423,12 @@ describe('UI — sessão', () => {
     // Refazer de novo e dessa vez encerrar: a página é substituída e a seguinte descartada.
     click(document.querySelector<HTMLElement>('[aria-label="Refazer diálogo"]')!);
     click(await waitFor(() => button('Refazer diálogo'), 'confirmar'));
-    await waitFor(() => text().includes('Refazendo diálogo — Falando com: Mercador'), 'novo diálogo');
+    await waitFor(() => !!button(/Substituir pág\. 2/) && text().includes('Refazendo diálogo — Mercador'), 'novo diálogo');
     gateway.queue(npcJson('Que tal esta mercadoria?', false));
     await send('Mostre-me algo', 'Falar');
     await waitFor(() => text().includes('Mercador: Que tal esta mercadoria?'), 'resposta');
     gateway.queue(narratorJson('— Mostre-me algo.\n\n— Que tal esta mercadoria?'));
-    click(await waitFor(() => button(/Encerrar e substituir a página 2/), 'encerrar e substituir'));
+    click(await waitFor(() => button(/Substituir pág\. 2/), 'encerrar e substituir'));
     await waitFor(() => !text().includes('Refazendo diálogo') && !text().includes('A feira ficou para trás.') && !document.querySelector('.is-ghost'), 'página substituída');
     const cards = Array.from(document.querySelectorAll<HTMLElement>('section.page-card[data-page-id]'));
     expect(cards.length).toBe(2);
@@ -445,13 +445,13 @@ describe('UI — sessão', () => {
     await send('Avanço');
     await waitFor(() => button('Gerar cérebros e iniciar diálogo'), 'preparação de direção autoral');
     click(button('Gerar cérebros e iniciar diálogo')!);
-    await waitFor(() => text().includes('Falando com: Guarda'), 'diálogo');
+    await waitFor(() => !!button('Encerrar diálogo') && text().includes('Diálogo — Guarda'), 'diálogo');
 
     // Simula reload: troca de rota e volta, reconstruindo o estado a partir do servidor.
     location.hash = '#/';
     await waitFor(() => text().includes('Continuar'), 'home');
     location.hash = `#/s/${id}`;
-    await waitFor(() => text().includes('Falando com: Guarda'), 'diálogo restaurado');
+    await waitFor(() => !!button('Encerrar diálogo') && text().includes('Diálogo — Guarda'), 'diálogo restaurado');
   });
 
   it('compacta a crônica pela UI (minuta editável → consolidar) e mostra o volume na gaveta', async () => {
@@ -740,13 +740,13 @@ describe('UI — sessão', () => {
     await send('Falar com o mercador');
     await waitFor(() => button('Gerar cérebros e iniciar diálogo'), 'preparação de direção autoral');
     click(button('Gerar cérebros e iniciar diálogo')!);
-    await waitFor(() => text().includes('Falando com: Mercador'), 'modo diálogo');
+    await waitFor(() => !!button('Encerrar diálogo') && text().includes('Diálogo — Mercador'), 'modo diálogo');
     gateway.queue(npcJson('Boas compras!', false));
     await send('Olá', 'Falar');
     await waitFor(() => text().includes('Mercador: Boas compras!'), 'fala');
     gateway.queue(narratorJson('— Olá.\n\n— Boas compras!'));
     click(button('Encerrar diálogo')!);
-    await waitFor(() => document.querySelectorAll('section.page-card[data-page-id]').length === 3 && !text().includes('Falando com'), 'página 3 de diálogo');
+    await waitFor(() => document.querySelectorAll('section.page-card[data-page-id]').length === 3 && !button('Encerrar diálogo'), 'página 3 de diálogo');
 
     // Abre a gaveta (aba Índice já é a padrão)
     click(byLabel('Contexto da sessão')!);

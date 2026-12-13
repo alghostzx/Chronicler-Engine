@@ -788,11 +788,10 @@
   }
 }
 
-/* Fora de @layer de propósito: precisa vencer o `flex` (utilitário) da linha de HP da doca.
-   Altura muito curta (teclado aberto ou celular deitado): a doca mostra só a digitação; o HP e
-   "Compactar Crônica" voltam quando houver espaço, para a área das páginas não sumir. */
-@media (max-height: 520px) {
-  .dock-meta {
-    display: none;
-  }
+/* Bolinha do status "sem rascunho" adapta-se automaticamente ao modo escuro (⚪) e claro (⚫). */
+.mode-dark .draft-dot-light {
+  display: none;
+}
+.mode-light .draft-dot-dark {
+  display: none;
 }
