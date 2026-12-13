@@ -1294,7 +1294,11 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
     setBusy(true);
     renderTome(true);
     if (sparkOrigin) {
-      launchSendSpark(sparkOrigin, ghostTextEl ?? ghostStatusEl ?? tomePage);
+      launchSendSpark(
+        sparkOrigin,
+        () => dockTa,
+        () => ghostTextEl ?? ghostStatusEl ?? tomePage,
+      );
     }
 
     let gotPage = false;
@@ -1514,8 +1518,11 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
     renderTome(true);
     renderDock();
     if (sparkOrigin) {
-      const dlgEl = tomePage.querySelector<HTMLElement>('[data-dialogue-card]') ?? tomePage;
-      launchSendSpark(sparkOrigin, dlgEl);
+      launchSendSpark(
+        sparkOrigin,
+        () => dockTa,
+        () => tomePage.querySelector<HTMLElement>('[data-dialogue-card]') ?? tomePage,
+      );
     }
     try {
       await streamDialogueRound(state.dialogue.id, payload, {
