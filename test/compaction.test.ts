@@ -270,9 +270,10 @@ describe('compactação (rotas)', () => {
   });
 
   describe('commit', () => {
-    it('arquiva o passado, grava o volume e anexa a crônica ao world_context', async () => {
+    it('arquiva o passado, grava o volume (com título opcional) sem poluir o world_context', async () => {
       seed(8);
       const res = await commit({
+        title: '  O arco do trem  ',
         summary_text: '  Sinopse revisada pelo autor.  ',
         covered_page_start_index: 1,
         covered_page_end_index: 6,
@@ -282,28 +283,36 @@ describe('compactação (rotas)', () => {
       expect(body.archived_pages).toBe(6);
       expect(body.archive).toMatchObject({
         volume_number: 1,
+        title: 'O arco do trem',
         summary_text: 'Sinopse revisada pelo autor.',
         covered_page_start_index: 1,
         covered_page_end_index: 6,
       });
-      expect(body.session.world_context).toBe('Mundo base.\n\n## Crônica — Volume 1\nSinopse revisada pelo autor.');
+      // A sinopse não é mais anexada ao world_context: ela é injetada dinamicamente nas chamadas de IA.
+      expect(body.session.world_context).toBe('Mundo base.');
 
       expect(t.repos.pages.listActive(sessionId).map((b) => b.order_index)).toEqual([7, 8]);
       expect(t.repos.pages.listAll(sessionId)).toHaveLength(8);
     });
 
-    it('o payload seguinte usa a crônica e não as páginas arquivadas (HP recupera espaço)', async () => {
+    it('o payload seguinte injeta dinamicamente a crônica e exclui as páginas arquivadas (HP recupera espaço)', async () => {
       seed(8);
-      await commit({ summary_text: 'Resumo curto.', covered_page_start_index: 1, covered_page_end_index: 6 });
+      await commit({
+        title: 'O arco do trem',
+        summary_text: 'Resumo curto.',
+        covered_page_start_index: 1,
+        covered_page_end_index: 6,
+      });
       const count = await t.app.inject({ method: 'GET', url: `/api/sessions/${sessionId}/token-count` });
       expect(count.statusCode).toBe(200);
       const measured = t.gateway.countRequests.at(-1)!;
-      expect(measured.userText).toContain('## Crônica — Volume 1\nResumo curto.');
+      expect(measured.userText).toContain('# CRÔNICA ANTERIOR (volumes compactados)');
+      expect(measured.userText).toContain('## Volume 1 — O arco do trem\nResumo curto.');
       expect(measured.userText).toContain('Página7');
       expect(measured.userText).not.toContain('Página3');
     });
 
-    it('segunda compactação cria o Volume 2 sem reutilizar índices', async () => {
+    it('segunda compactação cria o Volume 2 sem reutilizar índices e preserva o world_context limpo', async () => {
       seed(8);
       await commit({ summary_text: 'Resumo um.', covered_page_start_index: 1, covered_page_end_index: 6 });
       seed(6); // índices 9..14
@@ -312,15 +321,20 @@ describe('compactação (rotas)', () => {
       t.gateway.queue('Resumo dois.');
       const pv = (await preview()).json();
       expect(pv).toMatchObject({ covered_page_start_index: 7, next_volume_number: 2 });
+      // A chamada de preview do Volume 2 recebe o Volume 1 dinamicamente como referência.
+      expect(t.gateway.requests.at(-1)!.userText).toContain('## Volume 1\nResumo um.');
       const res = await commit({
         summary_text: pv.summary_text,
         covered_page_start_index: pv.covered_page_start_index,
         covered_page_end_index: pv.covered_page_end_index,
       });
       expect(res.json().archive.volume_number).toBe(2);
-      expect(res.json().session.world_context).toBe(
-        'Mundo base.\n\n## Crônica — Volume 1\nResumo um.\n\n## Crônica — Volume 2\nResumo dois.',
-      );
+      expect(res.json().session.world_context).toBe('Mundo base.');
+
+      const count = await t.app.inject({ method: 'GET', url: `/api/sessions/${sessionId}/token-count` });
+      expect(count.statusCode).toBe(200);
+      const measured = t.gateway.countRequests.at(-1)!;
+      expect(measured.userText).toContain('## Volume 1\nResumo um.\n\n## Volume 2\nResumo dois.');
     });
 
     it('rejeita faixas que não são prefixo das páginas ativas, sem alterar nada', async () => {
@@ -351,8 +365,8 @@ describe('compactação (rotas)', () => {
 
     it('é atômico: falha no último passo desfaz volume e arquivamento', async () => {
       seed(4);
-      // A falha ocorre DEPOIS de criar o volume e arquivar as páginas, no update do world_context.
-      t.repos.sessions.update = () => {
+      // A falha ocorre DEPOIS de criar o volume e arquivar as páginas, no touch da sessão.
+      t.repos.sessions.touch = () => {
         throw new Error('falha simulada');
       };
       const res = await commit({ summary_text: 'x', covered_page_start_index: 1, covered_page_end_index: 3 });

@@ -69,7 +69,8 @@ Volumes já consolidados pela compactação (que não mudam mais) podem ser baix
 
 - Na aba **Crônica** da gaveta lateral (e no cabeçalho do **Leitor de Volume**), cada volume tem um botão de download com seletor de formato ao lado (**EPUB** por padrão, com opção **Markdown**).
 - O arquivo `.epub` (`GET /api/archives/:id/export?format=epub`) inclui:
-  - A capa PNG temática do volume (`Volume V` + `Páginas X a Y`);
+  - A capa PNG temática do volume (estilo série de livros quando o volume tiver título: título da crônica menor no topo, **título do volume grande em destaque no centro**, e `Volume V` + `Páginas X a Y` abaixo do divisor);
+  - Metadados de série preenchidos no `content.opf`: `belongs-to-collection` / `collection-type="series"` / `group-position` (EPUB 3), além de `series`, `series_part`, `calibre:series` e `calibre:series_index`;
   - **Cada página como um capítulo separado** no sumário navegável (`nav.xhtml` e `toc.ncx`, marcando `Página N — Diálogo com {NPC}` nos diálogos);
   - Apenas o texto integral das páginas (**sem incluir a sinopse do volume**).
 

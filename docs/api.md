@@ -68,10 +68,11 @@ Detalhes: [Modo Diálogo](modo-dialogo.md).
 | --- | --- |
 | `POST /api/sessions/:id/compact/preview` | `{ covered_page_end_index? }`: gera a minuta da sinopse até a página escolhida (ou ~75% do peso se omitido; não grava nada) |
 | `POST /api/sessions/:id/compact/refine` | `{ current_summary, covered_page_end_index }`: audita a sinopse atual contra o texto original e retorna versão refinada/enriquecida (não grava nada) |
-| `POST /api/sessions/:id/compact/commit` | `{ summary_text, covered_page_start_index, covered_page_end_index }`: cria o volume e arquiva as páginas numa transação; em seguida descarta os trechos WAV em cache das páginas arquivadas |
+| `POST /api/sessions/:id/compact/commit` | `{ title?, summary_text, covered_page_start_index, covered_page_end_index }`: cria o volume (sem anexar ao `world_context`; as sinopses passam a ser injetadas dinamicamente) e arquiva as páginas numa transação; em seguida descarta os trechos WAV em cache das páginas arquivadas |
+| `PUT /api/archives/:id` | `{ title?, summary_text? }` → `{ archive }`: renomeia o volume e/ou edita sua sinopse, invalidando o cache da capa quando o título muda |
 | `GET /api/archives/:id/pages` | `{ archive, pages }`: as páginas de um volume, sob demanda |
 | `POST /api/archives/:id/audio/batch` | `{ from_page_id }`: agenda, em ordem, o áudio das páginas do volume dali até a última do volume que ainda não têm áudio válido nem job; `{ started, pages }` |
-| `GET /api/archives/:id/export` | Exporta um volume em Markdown (`?format=md&include_summary=true\|false`, padrão) ou em **EPUB 3** (`?format=epub`, com capa temática e cada página como capítulo, sem sinopse) |
+| `GET /api/archives/:id/export` | Exporta um volume em Markdown (`?format=md&include_summary=true\|false`, padrão) ou em **EPUB 3** (`?format=epub`, com capa temática destacando o título do volume, metadados `series`/`series_part` e cada página como capítulo, sem sinopse) |
 
 ## Compartilhamento público (permalinks)
 

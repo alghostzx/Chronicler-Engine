@@ -90,6 +90,7 @@ O *runner* vive em [`src/db/connection.ts`](../src/db/connection.ts) e a lista o
 | 9 | Retomada de turno de NPC pendente no Modo Diálogo: `pending_participant_id` e `pending_pass_turn` em `dialogue_sessions` | v8 → v9: `ALTER TABLE dialogue_sessions ADD COLUMN` para guardar o NPC cujo turno falhou e permitir *Tentar novamente* mesmo após recarregar a página |
 | 10 | UUIDv7 em todo o banco, compartilhamento por crônica (`sessions.share_enabled`) e cache de capas (`share_covers`) | v9 → v10: cria `share_enabled` e `share_covers`, converte retroativamente todos os UUIDv4 existentes em todas as tabelas para UUIDv7 preservando `created_at` e valida integridade com `PRAGMA foreign_key_check` |
 | 11 | Autosave do rascunho de prompt de página nova (`sessions.draft_prompt`) | v10 → v11: `ALTER TABLE sessions ADD COLUMN draft_prompt TEXT NOT NULL DEFAULT ''` |
+| 12 | Título opcional dos volumes (`chronicle_archives.title`) | v11 → v12: `ALTER TABLE chronicle_archives ADD COLUMN title TEXT NOT NULL DEFAULT ''` (sem alterar `world_context` existente) |
 
 ### Como criar uma migração
 

@@ -504,13 +504,28 @@ describe('UI — sessão', () => {
     click(document.querySelector('summary')!);
     expect(text()).toContain('Sinopse enriquecida e auditada: sem detalhes perdidos.');
 
-    // As páginas consumidas continuam legíveis: o Tome aponta para o volume e o leitor é uma página própria.
-    expect(document.querySelector('nav[aria-label^="Páginas anteriores"] a')!.getAttribute('href')).toMatch(/\/v\/1$/);
+    // Os botões de ação aparecem acima da sinopse dentro do volume expandido.
+    const actionsEl = document.querySelector('[data-volume-actions]')!;
+    const summaryEl = document.querySelector('[data-volume-summary]')!;
+    expect(actionsEl.compareDocumentPosition(summaryEl) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    // Permite nomear o volume pela barra lateral e reflete o título na gaveta, no Tome e no leitor.
+    click(byLabel('Editar Volume 1')!);
+    const titleField = await waitFor(() => byLabel('Título do volume') as HTMLInputElement | null, 'campo título do volume');
+    type(titleField, 'O arco do trem');
+    click(byLabel('Salvar volume')!);
+    await waitFor(() => !document.querySelector('[role=dialog]') && text().includes('Volume 1 — O arco do trem'), 'título do volume atualizado');
+
+    // As páginas consumidas continuam legíveis: o Tome aponta para o volume (já com título) e o leitor é uma página própria.
+    const tomeVolLink = document.querySelector('nav[aria-label^="Páginas anteriores"] a')!;
+    expect(tomeVolLink.getAttribute('href')).toMatch(/\/v\/1$/);
+    expect(tomeVolLink.textContent).toContain('Volume 1 — O arco do trem');
     const read = Array.from(document.querySelectorAll('a')).find((a) => /^Ler as 2 páginas$/.test(a.textContent ?? ''))!;
     expect(read.getAttribute('href')).toMatch(/\/v\/1$/);
     click(read);
     location.hash = read.getAttribute('href')!;
     await waitFor(() => text().includes('Primeiro capítulo.'), 'leitor de volume');
+    expect(document.querySelector('h1')!.textContent).toContain('Volume 1 — O arco do trem');
     const cards = Array.from(document.querySelectorAll<HTMLElement>('section.page-card'));
     expect(cards.map((c) => c.querySelector('.page-card-title')?.textContent)).toEqual(['Página 1', 'Página 2']);
     expect(text()).toContain('Segundo capítulo.');
@@ -715,9 +730,9 @@ describe('UI — sessão', () => {
     expect(header.querySelector('select')).toBeNull();
     expect(byLabel('Tema visual')!.getAttribute('data-tip')).toBe('Tema visual: Cyberpunk (Neon)');
 
-    // As 5 abas da gaveta também usam só ícones SVG distintos, com aria-label e tooltip, começando por Índice.
+    // As 5 abas da gaveta também usam só ícones SVG distintos, com aria-label e tooltip, começando por Índice e com Crônica em segundo.
     const tabs = Array.from(document.querySelectorAll<HTMLElement>('aside [role="tab"]'));
-    expect(tabs.map((t) => t.getAttribute('aria-label'))).toEqual(['Índice', 'Mundo', 'Regras', 'Crônica', 'Opções da Crônica']);
+    expect(tabs.map((t) => t.getAttribute('aria-label'))).toEqual(['Índice', 'Crônica', 'Mundo', 'Regras', 'Opções da Crônica']);
     expect(tabs[0]!.getAttribute('aria-selected')).toBe('true');
     for (const t of tabs) {
       expect(t.textContent).toBe('');

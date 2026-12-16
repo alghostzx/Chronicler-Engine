@@ -84,6 +84,71 @@ describe('GET /api/archives/:id/export', () => {
     expect(res.body).not.toContain('Sinopse');
     expect(res.body).toContain('Prosa 3.');
   });
+
+  it('PUT /api/archives/:id renomeia e edita sinopse, refletindo no Markdown, EPUB (series/series_part) e capa', async () => {
+    const id = await compactFirstSix();
+    const put = await t.app.inject({
+      method: 'PUT',
+      url: `/api/archives/${id}`,
+      payload: { title: 'O arco do trem', summary_text: 'Sinopse ajustada.' },
+    });
+    expect(put.statusCode).toBe(200);
+    expect(put.json().archive).toMatchObject({
+      id,
+      volume_number: 1,
+      title: 'O arco do trem',
+      summary_text: 'Sinopse ajustada.',
+    });
+
+    // Markdown usa o título no cabeçalho e no nome do arquivo
+    const md = await t.app.inject({ method: 'GET', url: `/api/archives/${id}/export` });
+    expect(md.statusCode).toBe(200);
+    expect(md.headers['content-disposition']).toContain('saga-volume-1-o-arco-do-trem.md');
+    expect(md.body).toContain('# Saga — Volume 1 — O arco do trem');
+    expect(md.body).toContain('Sinopse ajustada.');
+
+    // EPUB inclui tags series, series_part e belongs-to-collection no content.opf
+    const epubRes = await t.app.inject({ method: 'GET', url: `/api/archives/${id}/export?format=epub` });
+    expect(epubRes.statusCode).toBe(200);
+    expect(epubRes.headers['content-type']).toContain('application/epub+zip');
+    expect(epubRes.headers['content-disposition']).toContain('saga-volume-1-o-arco-do-trem.epub');
+
+    // Extrai OEBPS/content.opf do ZIP (deflate) para conferir os metadados XML
+    const { inflateRawSync } = await import('node:zlib');
+    const buf = epubRes.rawPayload;
+    let opf = '';
+    let offset = 0;
+    while (offset + 30 <= buf.length && buf.readUInt32LE(offset) === 0x04034b50) {
+      const method = buf.readUInt16LE(offset + 8);
+      const compSize = buf.readUInt32LE(offset + 18);
+      const nameLen = buf.readUInt16LE(offset + 26);
+      const extraLen = buf.readUInt16LE(offset + 28);
+      const name = buf.subarray(offset + 30, offset + 30 + nameLen).toString('utf8');
+      const dataStart = offset + 30 + nameLen + extraLen;
+      const data = buf.subarray(dataStart, dataStart + compSize);
+      if (name === 'OEBPS/content.opf') {
+        opf = (method === 8 ? inflateRawSync(data) : data).toString('utf8');
+        break;
+      }
+      offset = dataStart + compSize;
+    }
+    expect(opf).toContain('<dc:title>Saga — Volume 1 — O arco do trem</dc:title>');
+    expect(opf).toContain('<meta property="belongs-to-collection" id="series">Saga</meta>');
+    expect(opf).toContain('<meta refines="#series" property="collection-type">series</meta>');
+    expect(opf).toContain('<meta refines="#series" property="group-position">1</meta>');
+    expect(opf).toContain('<meta name="series" content="Saga"/>');
+    expect(opf).toContain('<meta name="series_part" content="1"/>');
+    expect(opf).toContain('<meta name="calibre:series" content="Saga"/>');
+    expect(opf).toContain('<meta name="calibre:series_index" content="1"/>');
+
+    // Rejeita sinopse em branco e volume inexistente
+    expect(
+      (await t.app.inject({ method: 'PUT', url: `/api/archives/${id}`, payload: { summary_text: '   ' } })).statusCode,
+    ).toBe(400);
+    expect(
+      (await t.app.inject({ method: 'PUT', url: '/api/archives/nao-existe', payload: { title: 'X' } })).statusCode,
+    ).toBe(404);
+  });
 });
 
 describe('páginas arquivadas × contexto da IA', () => {
