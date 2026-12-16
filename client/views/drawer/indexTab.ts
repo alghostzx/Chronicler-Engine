@@ -1,5 +1,5 @@
 import type { Archive, ArchivedPageSummary, Page, Session, TokenInfo } from '../../api';
-import { formatNumber, h, mount } from '../../dom';
+import { formatNumber, formatVolumeLabel, h, mount } from '../../dom';
 import { icon } from '../../icons';
 
 export interface DrawerHpState {
@@ -145,7 +145,7 @@ export function renderIndexTabContent(props: IndexTabProps): void {
               'div',
               { class: 'flex items-center gap-1.5 font-display text-xs uppercase tracking-wider text-muted' },
               icon('book', 14),
-              h('span', null, `Volume ${a.volume_number}`),
+              h('span', null, formatVolumeLabel(a.volume_number, a.title)),
             ),
             h('div', { class: 'space-y-1' }, ...items),
           ),

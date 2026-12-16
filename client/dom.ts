@@ -306,3 +306,9 @@ export function autoGrow(ta: HTMLTextAreaElement, maxViewportFraction = 0.5): HT
   }
   return ta;
 }
+
+/** Formata o rótulo de um volume na interface: "Volume N — Título" (ou "Volume N" se sem título). */
+export function formatVolumeLabel(volumeNumber: number, title?: string | null): string {
+  const clean = title?.replace(/\s+/g, ' ').trim();
+  return clean ? `Volume ${volumeNumber} — ${clean}` : `Volume ${volumeNumber}`;
+}

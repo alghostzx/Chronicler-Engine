@@ -16,6 +16,7 @@ import {
   confirmModal,
   countPages,
   focusFieldOnDesktop,
+  formatVolumeLabel,
   h,
   mount,
   paragraphs,
@@ -156,6 +157,12 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
       titleEl.textContent = s.title;
       if (shareChanged) renderTome(false);
       void refreshTokens(); // evento: contexto salvo → recalcula o HP
+    },
+    onArchiveSaved: (a) => {
+      detail = { ...detail, archives: detail.archives.map((x) => (x.id === a.id ? a : x)) };
+      drawer.refresh();
+      renderTome(false);
+      void refreshTokens(); // sinopse/título alterado → recalcula o HP
     },
     onClose: () => {
       if (drawerOpen) toggleDrawer();
@@ -561,7 +568,7 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
           icon('book', 16),
           h('span', null, 'Páginas já resumidas em volumes:'),
           ...detail.archives.map((a) =>
-            h('a', { href: `#/s/${sessionId}/v/${a.volume_number}`, class: 'rounded border border-line px-2 py-0.5 text-ink hover:border-accent hover:text-accent' }, `Volume ${a.volume_number} · páginas ${a.covered_page_start_index} a ${a.covered_page_end_index}`),
+            h('a', { href: `#/s/${sessionId}/v/${a.volume_number}`, class: 'rounded border border-line px-2 py-0.5 text-ink hover:border-accent hover:text-accent' }, `${formatVolumeLabel(a.volume_number, a.title)} · páginas ${a.covered_page_start_index} a ${a.covered_page_end_index}`),
           ),
         ),
       );
