@@ -99,6 +99,7 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: AppContext): vo
       const markdown = buildStoryMarkdown({
         session,
         pages,
+        archives: repos.archives.list(session.id),
         exportedAt: new Date(),
         includeContext: req.query.include_context === true,
       });

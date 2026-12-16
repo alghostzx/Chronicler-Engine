@@ -281,6 +281,7 @@ export async function prepareDialogueBrains(
 
     const gateway = ctx.gatewayProvider();
     const model = await ctx.models.resolve(session);
+    const archives = repos.archives.list(session.id);
     const precedingPages = resolvePrecedingPages(repos, session.id, dialogue.redo_page_id);
     const messages = repos.dialogues.listMessages(dialogue.id);
     const summaryName = formatParticipantsNames(entries.map((e) => e.npc_name));
@@ -291,6 +292,7 @@ export async function prepareDialogueBrains(
       const generateReq = buildNpcBrainRequest({
         model,
         session,
+        archives,
         precedingPages,
         dialogue: { npc_name: summaryName, player_name: dialogue.player_name },
         participants: allParticipants,
@@ -332,6 +334,7 @@ export async function generateParticipantBrain(
   const generateReq = buildNpcBrainRequest({
     model,
     session,
+    archives: ctx.repos.archives.list(session.id),
     precedingPages: resolvePrecedingPages(ctx.repos, session.id, dialogue.redo_page_id),
     dialogue,
     participants: ctx.repos.dialogues.listParticipants(dialogue.id),

@@ -26,6 +26,37 @@ export function registerArchiveRoutes(app: FastifyInstance, ctx: AppContext): vo
     return { archive, pages: ctx.audio.decorate(pages) };
   });
 
+  // Atualiza o título e/ou a sinopse de um volume existente.
+  app.put<{ Params: { id: string }; Body: { title?: string; summary_text?: string } }>(
+    '/api/archives/:id',
+    {
+      schema: {
+        params: idParams,
+        body: {
+          type: 'object',
+          minProperties: 1,
+          additionalProperties: false,
+          properties: {
+            title: { type: 'string', maxLength: 160 },
+            summary_text: { type: 'string', minLength: 1, maxLength: 200_000 },
+          },
+        },
+      },
+    },
+    async (req) => {
+      const { archive } = requireArchive(req.params.id);
+      if (req.body.summary_text !== undefined && req.body.summary_text.trim().length === 0) {
+        throw new HttpError(400, 'A sinopse não pode ficar vazia.');
+      }
+      const updated = repos.archives.update(archive.id, req.body)!;
+      repos.sessions.touch(archive.session_id);
+      if (req.body.title !== undefined) {
+        repos.shareCovers.delete(`v:${archive.id}`);
+      }
+      return { archive: updated };
+    },
+  );
+
   // Agenda, EM ORDEM, o áudio das páginas deste volume de `from_page_id` até a última do volume
   // que ainda não têm áudio válido nem geração em andamento (as que falharam tentam de novo).
   app.post<{ Params: { id: string }; Body: { from_page_id: string } }>(
@@ -82,17 +113,18 @@ export function registerArchiveRoutes(app: FastifyInstance, ctx: AppContext): vo
     },
     async (req, reply) => {
       const { archive, session, pages } = requireArchive(req.params.id);
-      const baseName = volumeTitle(session.title, archive.volume_number);
+      const baseName = volumeTitle(session.title, archive.volume_number, archive.title);
       if (req.query.format === 'epub') {
         const sublabel =
           archive.covered_page_start_index === archive.covered_page_end_index
             ? `Página ${archive.covered_page_start_index}`
             : `Páginas ${archive.covered_page_start_index} a ${archive.covered_page_end_index}`;
+        const volumeName = archive.title.trim();
         const coverPng = getOrRenderCover(repos.shareCovers, {
           cacheKey: `v:${archive.id}`,
           sessionId: session.id,
           theme: session.active_theme,
-          title: session.title,
+          ...(volumeName ? { seriesTitle: session.title, title: volumeName } : { title: session.title }),
           label: `Volume ${archive.volume_number}`,
           sublabel,
         });

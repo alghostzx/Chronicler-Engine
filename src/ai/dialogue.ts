@@ -1,6 +1,6 @@
 import type { ChatTurn, GenerateRequest } from './gateway.js';
 import type { DialogueMessage, DialogueParticipant, DialogueSession, Page, Session } from '../db/types.js';
-import { buildCorpus, buildStoryPrefix } from './contextBuilder.js';
+import { buildCorpus, buildStoryPrefix, type ArchiveSummaryRef } from './contextBuilder.js';
 import { cleanSpeakerName } from './narratorSchema.js';
 
 /** Rótulo do jogador quando o Narrador não informou como o protagonista é chamado. */
@@ -224,6 +224,7 @@ REGRA DE OURO SOBRE CONHECIMENTO (ISOLAMENTO EPISTÊMICO): O modelo que interpre
 export function buildNpcBrainRequest(input: {
   model: string;
   session: Pick<Session, 'system_rules' | 'world_context'>;
+  archives?: ArchiveSummaryRef[];
   precedingPages: Pick<Page, 'generated_text' | 'order_index'>[];
   dialogue: Pick<DialogueSession, 'npc_name'> & Partial<Pick<DialogueSession, 'player_name'>>;
   participants: Pick<DialogueParticipant, 'npc_name'>[];
@@ -233,7 +234,7 @@ export function buildNpcBrainRequest(input: {
   /** Quando `true`, desliga escrita de prompt cache (usado em chamadas single-turn / 1 NPC). */
   disableCache?: boolean;
 }): GenerateRequest {
-  const prefix = buildStoryPrefix(input.session, buildCorpus(input.precedingPages));
+  const prefix = buildStoryPrefix(input.session, buildCorpus(input.precedingPages), input.archives);
   const playerLabel = cleanSpeakerName(input.dialogue.player_name ?? undefined) ?? DEFAULT_PLAYER_LABEL;
   const others = input.participants.map((p) => p.npc_name).filter((n) => n !== input.npcName);
   const transcript =
