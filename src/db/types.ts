@@ -48,6 +48,8 @@ export interface ChronicleArchive {
   id: string;
   session_id: string;
   volume_number: number;
+  /** Título opcional dado pelo jogador ao volume (vazio quando não nomeado). */
+  title: string;
   summary_text: string;
   covered_page_start_index: number;
   covered_page_end_index: number;

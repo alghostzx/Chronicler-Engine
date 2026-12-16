@@ -214,4 +214,11 @@ export const MIGRATIONS: readonly Migration[] = [
       db.exec(`ALTER TABLE sessions ADD COLUMN draft_prompt TEXT NOT NULL DEFAULT '';`);
     },
   },
+  {
+    version: 12,
+    description: 'título opcional dos volumes (chronicle_archives.title)',
+    up(db) {
+      db.exec(`ALTER TABLE chronicle_archives ADD COLUMN title TEXT NOT NULL DEFAULT '';`);
+    },
+  },
 ];
