@@ -4,7 +4,7 @@ import { setQuietReadyToasts } from '../audioUi';
 import { ContinuousPlayback, type EndInfo, type StatusPage } from '../continuousPlayback';
 import { askGenerate } from '../continuousUi';
 import { createModeControl, iconButton } from '../controls';
-import { h, mount, paragraphs, toast } from '../dom';
+import { formatVolumeLabel, h, mount, paragraphs, toast } from '../dom';
 import { icon } from '../icons';
 import { pageCard } from '../pageCard';
 import { createPlayerBar } from '../playerBar';
@@ -46,8 +46,9 @@ export async function renderVolume(
 
   let disposed = false;
   const title = detail.session.title;
+  const volLabel = formatVolumeLabel(archive.volume_number, archive.title);
   applyTheme(detail.session.active_theme);
-  document.title = `Volume ${archive.volume_number} — ${title} — Chronicler Engine`;
+  document.title = `${volLabel} — ${title} — Chronicler Engine`;
 
   const neighbour = (n: number, label: string) =>
     detail.archives.some((a) => a.volume_number === n) ? h('a', { href: `#/s/${sessionId}/v/${n}`, class: 'btn' }, label) : null;
@@ -156,7 +157,7 @@ export async function renderVolume(
       h(
         'section',
         { class: 'card font-sans text-sm leading-6', 'aria-label': 'Sinopse do volume' },
-        h('h2', { class: 'mb-2 font-display text-xs uppercase tracking-widest text-muted' }, `Volume ${archive!.volume_number} — páginas ${archive!.covered_page_start_index} a ${archive!.covered_page_end_index} · sinopse`),
+        h('h2', { class: 'mb-2 font-display text-xs uppercase tracking-widest text-muted' }, `${volLabel} · páginas ${archive!.covered_page_start_index} a ${archive!.covered_page_end_index} · sinopse`),
         ...paragraphs(archive!.summary_text).map((p) => h('p', { class: 'mb-2 last:mb-0' }, p)),
         h('p', { class: 'mt-3 text-xs text-muted' }, `Somente leitura. Estas ${pageCount} páginas já foram resumidas na crônica e não fazem mais parte do contexto da IA.`),
         pages.length > 0 && detail.tts_enabled !== false
@@ -209,7 +210,7 @@ export async function renderVolume(
         'header',
         { class: 'flex shrink-0 items-center gap-1.5 border-b border-line bg-panel px-3 py-2 sm:gap-2' },
         iconButton({ icon: 'back', label: 'Voltar ao Tome', tip: 'Voltar ao Tome da crônica', align: 'start', href: `#/s/${sessionId}` }),
-        h('h1', { class: 'min-w-0 flex-1 truncate font-display text-lg text-strong' }, `${title} — Volume ${archive.volume_number}`),
+        h('h1', { class: 'min-w-0 flex-1 truncate font-display text-lg text-strong' }, `${title} — ${volLabel}`),
         createModeControl(),
         createVolumeExportControl(archive!, { align: 'end' }),
       ),

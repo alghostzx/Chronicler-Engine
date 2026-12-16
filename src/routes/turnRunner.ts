@@ -190,6 +190,7 @@ export class TurnRunner {
         });
         const request = buildDialoguePageRequest({
           session,
+          archives: this.ctx.repos.archives.list(session.id),
           precedingPages: opts.precedingPages,
           rawTranscript: opts.rawTranscript,
           previousMissing: missing,

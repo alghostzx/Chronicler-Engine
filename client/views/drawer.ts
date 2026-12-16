@@ -8,7 +8,7 @@ import {
   type SettingsInfo,
 } from '../api';
 import { icon, type IconName } from '../icons';
-import { formatNumber, h, mount, paragraphs, toast } from '../dom';
+import { autoGrow, focusFieldOnDesktop, formatNumber, formatVolumeLabel, h, mount, openModal, paragraphs, toast } from '../dom';
 import { renderIndexTabContent, type DrawerHpState } from './drawer/indexTab';
 import { renderOptionsTabContent } from './drawer/optionsTab';
 import { createVolumeExportControl } from './volumeExport';
@@ -28,6 +28,8 @@ export interface DrawerHooks {
   onSelectPage?(pageId: string): void;
   /** Sessão atualizada pelo servidor (após salvar). */
   onSessionSaved(session: Session): void;
+  /** Volume atualizado pelo servidor (título e/ou sinopse). */
+  onArchiveSaved?(archive: Archive): void;
   onClose?: () => void;
 }
 
@@ -37,9 +39,9 @@ type Tab = 'indice' | 'mundo' | 'regras' | 'cronica' | 'opcoes';
 
 const TABS: { id: Tab; label: string; icon: IconName }[] = [
   { id: 'indice', label: 'Índice', icon: 'pageIndex' },
+  { id: 'cronica', label: 'Crônica', icon: 'book' },
   { id: 'mundo', label: 'Mundo', icon: 'world' },
   { id: 'regras', label: 'Regras', icon: 'rules' },
-  { id: 'cronica', label: 'Crônica', icon: 'book' },
   { id: 'opcoes', label: 'Opções da Crônica', icon: 'settings' },
 ];
 
@@ -206,6 +208,93 @@ export function createDrawer(hooks: DrawerHooks): { el: HTMLElement; refresh(): 
     );
   }
 
+  function openEditArchiveModal(a: Archive): void {
+    const titleInput = h('input', {
+      type: 'text',
+      class: 'input',
+      maxlength: '160',
+      value: a.title ?? '',
+      placeholder: 'Ex.: O arco do trem',
+      'aria-label': 'Título do volume',
+    });
+    const summaryTa = autoGrow(
+      h('textarea', {
+        class: 'composer-ta min-h-[12rem] font-reading text-sm leading-6',
+        value: a.summary_text,
+        'aria-label': 'Sinopse do volume',
+      }),
+    );
+    const saveBtn = h(
+      'button',
+      {
+        class: 'btn btn-primary tip tip-up tip-end h-10 w-10 sm:h-9 sm:w-9 rounded-full p-0',
+        type: 'button',
+        'aria-label': 'Salvar volume',
+        'data-tip': 'Salvar alterações',
+      },
+      icon('check', 16),
+    );
+    const modal = openModal(
+      `Editar Volume ${a.volume_number}`,
+      h(
+        'div',
+        { class: 'space-y-3' },
+        h(
+          'label',
+          { class: 'block space-y-1 text-xs font-semibold uppercase tracking-wider text-muted' },
+          'Título do volume (opcional)',
+          titleInput,
+        ),
+        h(
+          'div',
+          { class: 'space-y-1' },
+          h('span', { class: 'block text-xs font-semibold uppercase tracking-wider text-muted' }, 'Sinopse enviada ao Narrador'),
+          h(
+            'div',
+            { class: 'composer' },
+            summaryTa,
+            h(
+              'div',
+              { class: 'composer-bar composer-bar-sep' },
+              h(
+                'button',
+                {
+                  class: 'btn tip tip-up tip-start h-10 w-10 sm:h-9 sm:w-9 p-0',
+                  type: 'button',
+                  'aria-label': 'Cancelar',
+                  'data-tip': 'Cancelar',
+                  onClick: () => modal.close(),
+                },
+                icon('close', 16),
+              ),
+              saveBtn,
+            ),
+          ),
+        ),
+      ),
+    );
+    saveBtn.addEventListener('click', async () => {
+      if (summaryTa.value.trim() === '') {
+        toast('A sinopse não pode ficar vazia.', 'error');
+        return;
+      }
+      saveBtn.disabled = true;
+      try {
+        const { archive } = await api<{ archive: Archive }>('PUT', `/api/archives/${a.id}`, {
+          title: titleInput.value.trim(),
+          summary_text: summaryTa.value.trim(),
+        });
+        hooks.onArchiveSaved?.(archive);
+        toast('Volume atualizado.', 'success');
+        modal.close();
+      } catch (err) {
+        saveBtn.disabled = false;
+        toast((err as Error).message, 'error');
+      }
+    });
+    queueMicrotask(() => focusFieldOnDesktop(titleInput));
+  }
+
   function renderArchiveTab() {
     const archives = hooks.getArchives();
     if (archives.length === 0) {
@@ -217,20 +306,41 @@ export function createDrawer(hooks: DrawerHooks): { el: HTMLElement; refresh(): 
       h(
         'div',
         { class: 'space-y-4' },
-        ...archives.map((a) =>
-          h(
+        ...archives.map((a) => {
+          const volLabel = formatVolumeLabel(a.volume_number, a.title);
+          return h(
             'details',
-            { class: 'rounded border border-line bg-main p-3', open: archives.length === 1 },
-            h('summary', { class: 'cursor-pointer font-display text-strong' }, `Volume ${a.volume_number} — páginas ${a.covered_page_start_index} a ${a.covered_page_end_index}`),
-            h('div', { class: 'mt-3 space-y-2 text-sm leading-6' }, ...paragraphs(a.summary_text).map((p) => h('p', null, p))),
+            { class: 'rounded border border-line bg-main p-3', open: archives.length === 1, 'data-archive-id': a.id },
+            h(
+              'summary',
+              { class: 'cursor-pointer font-display text-strong' },
+              `${volLabel} · páginas ${a.covered_page_start_index} a ${a.covered_page_end_index}`,
+            ),
             h(
               'div',
-              { class: 'mt-3 flex flex-wrap items-center gap-2' },
+              { class: 'mt-3 flex flex-wrap items-center gap-2', 'data-volume-actions': 'true' },
               h('a', { class: 'btn', href: `#/s/${a.session_id}/v/${a.volume_number}` }, icon('book', 16), readLabel(a.covered_page_end_index - a.covered_page_start_index + 1)),
-              createVolumeExportControl(a, { align: 'start', up: true }),
+              createVolumeExportControl(a, { align: 'start', up: false }),
+              h(
+                'button',
+                {
+                  type: 'button',
+                  class: 'btn',
+                  'aria-label': `Editar ${volLabel}`,
+                  title: 'Editar título e sinopse do volume',
+                  onClick: () => openEditArchiveModal(a),
+                },
+                icon('pencil', 15),
+                'Editar',
+              ),
             ),
-          ),
-        ),
+            h(
+              'div',
+              { class: 'mt-3 space-y-2 border-t border-line pt-3 text-sm leading-6', 'data-volume-summary': 'true' },
+              ...paragraphs(a.summary_text).map((p) => h('p', null, p)),
+            ),
+          );
+        }),
       ),
     );
   }
@@ -253,7 +363,7 @@ export function createDrawer(hooks: DrawerHooks): { el: HTMLElement; refresh(): 
     } else if (tab === 'mundo') {
       textareaTab({
         label: 'Contexto do mundo',
-        hint: 'Mundo, personagens e regras do universo. Os volumes compactados da crônica são anexados aqui, sob “Crônica — Volume N”.',
+        hint: 'Mundo, personagens e regras do universo. As sinopses dos volumes compactados são enviadas separadamente ao Narrador.',
         value: session.world_context,
         field: 'world_context',
         allowEmpty: true,

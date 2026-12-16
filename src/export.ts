@@ -10,8 +10,10 @@ export interface StoryExportInput {
    * as páginas já consumidas por volumes continuam existindo e podem ser exportadas.
    */
   pages: Pick<Page, 'generated_text'>[];
+  /** Volumes compactados da crônica (incluídos quando `includeContext` é true). */
+  archives?: (Pick<ChronicleArchive, 'volume_number' | 'summary_text'> & Partial<Pick<ChronicleArchive, 'title'>>)[];
   exportedAt: Date;
-  /** Inclui o contexto do mundo (que já carrega as sinopses `## Crônica — Volume N`). */
+  /** Inclui o contexto do mundo e as sinopses dos volumes. */
   includeContext: boolean;
 }
 
@@ -41,10 +43,23 @@ export function buildStoryMarkdown(input: StoryExportInput): string {
   parts.push(`*Exportado do Chronicler Engine em ${day} · ${plural(input.pages.length)}*`);
 
   const context = input.session.world_context.trim();
+  const archiveBlocks = (input.archives ?? [])
+    .slice()
+    .sort((a, b) => a.volume_number - b.volume_number)
+    .map((a) => {
+      const s = a.summary_text.trim();
+      if (!s) return '';
+      return `### ${volumeLabel(a.volume_number, a.title)}\n\n${s}`;
+    })
+    .filter((s) => s !== '');
+  const hasContextSection = input.includeContext && (context !== '' || archiveBlocks.length > 0);
   if (input.includeContext && context) {
     parts.push('## Mundo e personagens', context);
   }
-  if (input.includeContext && context && input.pages.length > 0) parts.push('## Narrativa');
+  if (input.includeContext && archiveBlocks.length > 0) {
+    parts.push('## Crônica — Volumes', ...archiveBlocks);
+  }
+  if (hasContextSection && input.pages.length > 0) parts.push('## Narrativa');
 
   parts.push(...pageBlocks(input.pages));
   return parts.join('\n\n') + '\n';
@@ -52,7 +67,8 @@ export function buildStoryMarkdown(input: StoryExportInput): string {
 
 export interface VolumeExportInput {
   session: Pick<Session, 'title'>;
-  archive: Pick<ChronicleArchive, 'volume_number' | 'summary_text' | 'covered_page_start_index' | 'covered_page_end_index'>;
+  archive: Pick<ChronicleArchive, 'volume_number' | 'summary_text' | 'covered_page_start_index' | 'covered_page_end_index'> &
+    Partial<Pick<ChronicleArchive, 'title'>>;
   /** Páginas consumidas por este volume, em ordem. */
   pages: Pick<Page, 'generated_text'>[];
   exportedAt: Date;
@@ -60,14 +76,20 @@ export interface VolumeExportInput {
   includeSummary: boolean;
 }
 
+/** Rótulo de volume: "Volume N — Título" (ou "Volume N" quando sem título). */
+export const volumeLabel = (volumeNumber: number, volumeName?: string | null): string => {
+  const clean = volumeName ? oneLine(volumeName) : '';
+  return clean ? `Volume ${volumeNumber} — ${clean}` : `Volume ${volumeNumber}`;
+};
+
 /** Título usado no cabeçalho e no nome do arquivo de um volume. */
-export const volumeTitle = (title: string, volumeNumber: number): string =>
-  `${oneLine(title) || 'Crônica sem título'} — Volume ${volumeNumber}`;
+export const volumeTitle = (title: string, volumeNumber: number, volumeName?: string | null): string =>
+  `${oneLine(title) || 'Crônica sem título'} — ${volumeLabel(volumeNumber, volumeName)}`;
 
 /** Markdown de um volume: título, metadados, sinopse opcional e as páginas que ele consumiu. */
 export function buildVolumeMarkdown(input: VolumeExportInput): string {
   const { archive } = input;
-  const parts: string[] = [`# ${volumeTitle(input.session.title, archive.volume_number)}`];
+  const parts: string[] = [`# ${volumeTitle(input.session.title, archive.volume_number, archive.title)}`];
   const day = input.exportedAt.toISOString().slice(0, 10);
   parts.push(
     `*Exportado do Chronicler Engine em ${day} · páginas ${archive.covered_page_start_index} a ${archive.covered_page_end_index} (${plural(input.pages.length)})*`,

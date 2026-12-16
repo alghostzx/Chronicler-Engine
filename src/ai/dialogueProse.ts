@@ -1,5 +1,5 @@
 import type { NarratorRequestParts } from './contextBuilder.js';
-import { buildCorpus, buildStoryPrefix } from './contextBuilder.js';
+import { buildCorpus, buildStoryPrefix, type ArchiveSummaryRef } from './contextBuilder.js';
 import type { Page, Session } from '../db/types.js';
 
 /**
@@ -290,13 +290,14 @@ REGRAS DESTA PÁGINA:
  */
 export function buildDialoguePageRequest(input: {
   session: Pick<Session, 'system_rules' | 'world_context'>;
+  archives?: ArchiveSummaryRef[];
   /** Páginas ativas ANTERIORES à página do diálogo (as seguintes não entram no contexto). */
   precedingPages: Pick<Page, 'generated_text' | 'order_index'>[];
   rawTranscript: string;
   previousMissing?: string[];
   previousMissingLines?: string[];
 }): NarratorRequestParts {
-  const prefix = buildStoryPrefix(input.session, buildCorpus(input.precedingPages));
+  const prefix = buildStoryPrefix(input.session, buildCorpus(input.precedingPages), input.archives);
   const instruction = isMultiNpcTranscript(input.rawTranscript) ? INSTRUCTION_MULTI : INSTRUCTION_SINGLE;
 
   let retry = '';

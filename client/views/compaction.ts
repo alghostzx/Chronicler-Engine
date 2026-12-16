@@ -59,6 +59,14 @@ export async function openCompaction(
     );
     select.value = String(suggestedEnd);
 
+    const titleInput = h('input', {
+      type: 'text',
+      class: 'input',
+      maxlength: '160',
+      placeholder: 'Ex.: O arco do trem (opcional)',
+      'aria-label': 'Título do volume',
+    });
+
     const summaryInfo = h('p', { class: 'text-sm text-muted' });
     const statusArea = h('div', { class: 'space-y-2' });
     const ta = h('textarea', {
@@ -252,7 +260,9 @@ export async function openCompaction(
       refineBtn.disabled = true;
       select.disabled = true;
       try {
+        const volumeTitleText = titleInput.value.trim();
         await api('POST', `/api/sessions/${sessionId}/compact/commit`, {
+          ...(volumeTitleText ? { title: volumeTitleText } : {}),
           summary_text: ta.value,
           covered_page_start_index: currentPreview.covered_page_start_index,
           covered_page_end_index: currentPreview.covered_page_end_index,
@@ -279,6 +289,12 @@ export async function openCompaction(
           { class: 'block space-y-1 text-sm' },
           h('span', { class: 'font-medium text-ink-strong' }, 'Compactar até qual página?'),
           select,
+        ),
+        h(
+          'label',
+          { class: 'block space-y-1 text-sm' },
+          h('span', { class: 'font-medium text-ink-strong' }, 'Título do volume (opcional)'),
+          titleInput,
         ),
         summaryInfo,
         statusArea,

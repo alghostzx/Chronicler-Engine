@@ -20,6 +20,7 @@ export function registerTokenRoutes(app: FastifyInstance, ctx: AppContext): void
       const model = await ctx.models.resolve(session);
       const payload = buildNarratorRequest({
         session,
+        archives: repos.archives.list(session.id),
         precedingPages: repos.pages.listActive(session.id),
         playerInstruction: '',
       });

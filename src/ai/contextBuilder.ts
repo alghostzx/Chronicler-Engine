@@ -1,15 +1,38 @@
-import type { Page, Session } from '../db/types.js';
+import type { ChronicleArchive, Page, Session } from '../db/types.js';
 
 export interface NarratorRequestParts {
   /** Item 1 do pipeline (docs/narrador.md#pipeline-do-payload): regras de narração, enviadas como system instruction. */
   systemInstruction: string;
-  /** Itens 2, 3 e 4: contexto do mundo, corpus narrativo e input do jogador, num único turno de usuário. */
+  /** Itens 2, 3 e 4: contexto do mundo, sinopses dos volumes, corpus narrativo e input do jogador, num único turno de usuário. */
   userText: string;
 }
 
+export type ArchiveSummaryRef = Pick<ChronicleArchive, 'volume_number' | 'summary_text'> &
+  Partial<Pick<ChronicleArchive, 'title'>>;
+
 const WORLD_HEADER = '# CONTEXTO DO MUNDO';
+const CHRONICLE_HEADER = '# CRÔNICA ANTERIOR (volumes compactados)';
 const CORPUS_HEADER = '# CORPUS NARRATIVO (história até aqui)';
 const INPUT_HEADER = '# AÇÃO / ESBOÇO DO JOGADOR PARA A PRÓXIMA CENA';
+
+/** Formata o rótulo de um volume: "Volume N — Título" (ou "Volume N" se sem título). */
+export function formatVolumeHeading(volumeNumber: number, title?: string | null): string {
+  const clean = title?.replace(/\s+/g, ' ').trim();
+  return clean ? `Volume ${volumeNumber} — ${clean}` : `Volume ${volumeNumber}`;
+}
+
+/** Concatena em ordem cronológica as sinopses dos volumes compactados para injeção dinâmica no contexto. */
+export function buildChronicleSummary(archives: ArchiveSummaryRef[]): string {
+  return [...archives]
+    .sort((a, b) => a.volume_number - b.volume_number)
+    .map((a) => {
+      const summary = a.summary_text.trim();
+      if (!summary) return '';
+      return `## ${formatVolumeHeading(a.volume_number, a.title)}\n${summary}`;
+    })
+    .filter((s) => s.length > 0)
+    .join('\n\n');
+}
 
 /**
  * Corpus narrativo: concatenação cronológica do `generated_text` das páginas informadas.
@@ -25,27 +48,37 @@ export function buildCorpus(pages: Pick<Page, 'generated_text' | 'order_index'>[
     .join('\n\n');
 }
 
-/** Monta o texto "estável" (mundo + corpus), prefixo comum a toda chamada da sessão. */
-export function buildStoryPrefix(session: Pick<Session, 'world_context'>, corpus: string): string {
+/** Monta o texto "estável" (mundo + volumes compactados + corpus), prefixo comum a toda chamada da sessão. */
+export function buildStoryPrefix(
+  session: Pick<Session, 'world_context'>,
+  corpus: string,
+  archives: ArchiveSummaryRef[] = [],
+): string {
   const sections: string[] = [];
   sections.push(`${WORLD_HEADER}\n${session.world_context.trim() || '(sem contexto definido)'}`);
+  const chronicle = buildChronicleSummary(archives);
+  if (chronicle) {
+    sections.push(`${CHRONICLE_HEADER}\n${chronicle}`);
+  }
   sections.push(`${CORPUS_HEADER}\n${corpus || '(a história ainda não começou)'}`);
   return sections.join('\n\n');
 }
 
 /**
  * Pipeline de payload do Narrador (docs/narrador.md#pipeline-do-payload):
- *   1. System instruction  2. Contexto do mundo  3. Corpus consolidado  4. Input do jogador.
+ *   1. System instruction  2. Contexto do mundo  3. Volumes compactados  4. Corpus consolidado  5. Input do jogador.
  *
  * Função pura e determinística: facilita testar a regra de isolamento de meta-instruções.
  */
 export function buildNarratorRequest(input: {
   session: Pick<Session, 'system_rules' | 'world_context'>;
+  /** Volumes já compactados da crônica, injetados dinamicamente entre o mundo e o corpus ativo. */
+  archives?: ArchiveSummaryRef[];
   /** Páginas ativas que precedem o ponto de geração, em qualquer ordem. */
   precedingPages: Pick<Page, 'generated_text' | 'order_index'>[];
   playerInstruction: string;
 }): NarratorRequestParts {
-  const prefix = buildStoryPrefix(input.session, buildCorpus(input.precedingPages));
+  const prefix = buildStoryPrefix(input.session, buildCorpus(input.precedingPages), input.archives);
   return {
     systemInstruction: input.session.system_rules,
     userText: `${prefix}\n\n${INPUT_HEADER}\n${input.playerInstruction.trim()}`,

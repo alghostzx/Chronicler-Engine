@@ -149,12 +149,16 @@ ${body}
  */
 export function buildVolumeEpub(input: {
   session: Pick<Session, 'id' | 'title'>;
-  archive: Pick<ChronicleArchive, 'id' | 'volume_number' | 'covered_page_start_index' | 'covered_page_end_index'>;
+  archive: Pick<ChronicleArchive, 'id' | 'volume_number' | 'covered_page_start_index' | 'covered_page_end_index'> &
+    Partial<Pick<ChronicleArchive, 'title'>>;
   pages: Page[];
   coverPng: Buffer;
 }): Buffer {
   const ordered = [...input.pages].sort((a, b) => a.order_index - b.order_index);
-  const bookTitle = `${input.session.title} — Volume ${input.archive.volume_number}`;
+  const volumeName = input.archive.title?.replace(/\s+/g, ' ').trim() || '';
+  const bookTitle = volumeName
+    ? `${input.session.title} — Volume ${input.archive.volume_number} — ${volumeName}`
+    : `${input.session.title} — Volume ${input.archive.volume_number}`;
   const modified = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
 
   const containerXml = `<?xml version="1.0" encoding="UTF-8"?>
@@ -199,6 +203,13 @@ p:first-of-type { text-indent: 0; }
     <dc:language>pt-BR</dc:language>
     <dc:creator>Chronicler Engine</dc:creator>
     <meta property="dcterms:modified">${modified}</meta>
+    <meta property="belongs-to-collection" id="series">${esc(input.session.title)}</meta>
+    <meta refines="#series" property="collection-type">series</meta>
+    <meta refines="#series" property="group-position">${input.archive.volume_number}</meta>
+    <meta name="series" content="${esc(input.session.title)}"/>
+    <meta name="series_part" content="${input.archive.volume_number}"/>
+    <meta name="calibre:series" content="${esc(input.session.title)}"/>
+    <meta name="calibre:series_index" content="${input.archive.volume_number}"/>
     <meta name="cover" content="cover-image"/>
   </metadata>
   <manifest>

@@ -31,11 +31,13 @@
  *
  * Versão 11: autosave do rascunho de prompt de página nova (`sessions.draft_prompt`).
  *
+ * Versão 12: título opcional dos volumes (`chronicle_archives.title`).
+ *
  * A partir da versão 4 o projeto (alpha) migra bancos existentes: ver `migrations.ts`. Esta constante
  * descreve o schema de um banco NOVO; a ordem das colunas acrescentadas é a mesma dos `ALTER TABLE`
  * da migração (um teste confere que os dois caminhos geram o mesmo schema).
  */
-export const SCHEMA_VERSION = 11;
+export const SCHEMA_VERSION = 12;
 
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS app_settings (
@@ -84,6 +86,7 @@ CREATE TABLE IF NOT EXISTS chronicle_archives (
     covered_page_start_index INTEGER NOT NULL,
     covered_page_end_index INTEGER NOT NULL,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    title TEXT NOT NULL DEFAULT '',
     FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE CASCADE,
     UNIQUE (session_id, volume_number)
 );

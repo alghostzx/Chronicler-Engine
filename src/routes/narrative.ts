@@ -36,6 +36,7 @@ export function registerNarrativeRoutes(app: FastifyInstance, ctx: AppContext): 
           precedingPages,
           request: buildNarratorRequest({
             session,
+            archives: repos.archives.list(session.id),
             precedingPages,
             playerInstruction: instruction,
           }),
@@ -131,6 +132,7 @@ export function registerNarrativeRoutes(app: FastifyInstance, ctx: AppContext): 
           // O corpus de regeneração contém apenas as páginas ativas ANTERIORES a K.
           request: buildNarratorRequest({
             session,
+            archives: repos.archives.list(session.id),
             precedingPages,
             playerInstruction: instruction,
           }),

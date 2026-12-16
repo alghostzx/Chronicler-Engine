@@ -1,6 +1,5 @@
 import type { FastifyInstance } from 'fastify';
 import {
-  appendChronicle,
   buildCompactionRefineRequest,
   buildCompactionRequest,
   splitAtPage,
@@ -60,7 +59,8 @@ export function registerCompactionRoutes(app: FastifyInstance, ctx: AppContext):
       return turns.withClaim(session.id, async () => {
         const gateway = ctx.gatewayProvider();
         const model = await ctx.models.resolve(session);
-        const { systemInstruction, userText } = buildCompactionRequest({ session, past: split.past });
+        const archives = repos.archives.list(session.id);
+        const { systemInstruction, userText } = buildCompactionRequest({ session, archives, past: split.past });
 
         let summary = '';
         try {
@@ -133,8 +133,10 @@ export function registerCompactionRoutes(app: FastifyInstance, ctx: AppContext):
       return turns.withClaim(session.id, async () => {
         const gateway = ctx.gatewayProvider();
         const model = await ctx.models.resolve(session);
+        const archives = repos.archives.list(session.id);
         const { systemInstruction, userText } = buildCompactionRefineRequest({
           session,
+          archives,
           past: split.past,
           currentSummary,
         });
@@ -172,7 +174,7 @@ export function registerCompactionRoutes(app: FastifyInstance, ctx: AppContext):
   // --- Consolidação (revisão humana já feita) ---------------------------------------------------
   app.post<{
     Params: { id: string };
-    Body: { summary_text: string; covered_page_start_index: number; covered_page_end_index: number };
+    Body: { title?: string; summary_text: string; covered_page_start_index: number; covered_page_end_index: number };
   }>(
     '/api/sessions/:id/compact/commit',
     {
@@ -183,6 +185,7 @@ export function registerCompactionRoutes(app: FastifyInstance, ctx: AppContext):
           required: ['summary_text', 'covered_page_start_index', 'covered_page_end_index'],
           additionalProperties: false,
           properties: {
+            title: { type: 'string', maxLength: 160 },
             summary_text: { type: 'string', minLength: 1, maxLength: 200_000 },
             covered_page_start_index: { type: 'integer', minimum: 1 },
             covered_page_end_index: { type: 'integer', minimum: 1 },
@@ -194,6 +197,7 @@ export function registerCompactionRoutes(app: FastifyInstance, ctx: AppContext):
       const session = requireCompactable(req.params.id);
       const { covered_page_start_index: start, covered_page_end_index: end } = req.body;
       const summary = req.body.summary_text.trim();
+      const title = typeof req.body.title === 'string' ? req.body.title.trim() : '';
       if (summary.length === 0) throw new HttpError(400, 'A sinopse não pode ser vazia.');
 
       return turns.withClaim(session.id, async () => {
@@ -215,14 +219,15 @@ export function registerCompactionRoutes(app: FastifyInstance, ctx: AppContext):
 
         const result = repos.transaction(() => {
           const archive = repos.archives.create(session.id, {
+            title,
             summary_text: summary,
             covered_page_start_index: start,
             covered_page_end_index: end,
           });
           const archived = repos.pages.archiveRange(session.id, start, end);
-          const updated = repos.sessions.update(session.id, {
-            world_context: appendChronicle(session.world_context, archive.volume_number, summary),
-          })!;
+          // Sinopses dos volumes são injetadas dinamicamente no contexto do Narrador, sem poluir world_context.
+          repos.sessions.touch(session.id);
+          const updated = repos.sessions.get(session.id)!;
           return { archive, session: updated, archived_pages: archived };
         });
 

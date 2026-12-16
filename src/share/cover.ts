@@ -6,7 +6,10 @@ export interface CoverInput {
   cacheKey: string;
   sessionId: string;
   theme: string;
+  /** Título principal em destaque no centro da capa (crônica ou título do volume). */
   title: string;
+  /** Título da série/crônica acima do título principal (usado em volumes nomeados). */
+  seriesTitle?: string | null;
   /** Rótulo principal abaixo do divisor (ex.: "Página 12" ou "Volume 2"). */
   label: string;
   /** Subtítulo opcional (ex.: "Páginas 1 a 24" em volumes). */
@@ -169,6 +172,7 @@ export function coverFingerprint(input: Omit<CoverInput, 'cacheKey' | 'sessionId
         v: 1,
         theme: input.theme,
         title: input.title,
+        seriesTitle: input.seriesTitle ?? null,
         label: input.label,
         sublabel: input.sublabel ?? null,
         dialogueNpc: input.dialogueNpc ?? null,
@@ -180,12 +184,34 @@ export function coverFingerprint(input: Omit<CoverInput, 'cacheKey' | 'sessionId
 /** Monta o SVG vetorial da capa de livro (800×1200) usando a paleta escura do tema. */
 export function buildCoverSvg(input: Omit<CoverInput, 'cacheKey' | 'sessionId'>): string {
   const v = THEME_VISUALS[input.theme] ?? THEME_VISUALS.medieval!;
+  const seriesClean = input.seriesTitle?.trim() || '';
+  const seriesLines = seriesClean ? wrapText(seriesClean, 30, 2) : [];
+  const seriesLineHeight = 32;
+  const seriesStartY = 336;
+  const seriesSvg = seriesLines
+    .map(
+      (line, i) =>
+        `<text x="400" y="${seriesStartY + i * seriesLineHeight}" text-anchor="middle" fill="${v.muted}" font-family="${v.fontDisplay}" font-size="22" font-weight="600" letter-spacing="2.5">${escXml(line.toUpperCase())}</text>`,
+    )
+    .join('\n  ');
+
   const titleLen = input.title.trim().length;
-  const titleSize = titleLen > 52 ? 42 : titleLen > 28 ? 50 : 58;
+  const titleSize = seriesClean
+    ? titleLen > 48
+      ? 42
+      : titleLen > 24
+        ? 52
+        : 62
+    : titleLen > 52
+      ? 42
+      : titleLen > 28
+        ? 50
+        : 58;
   const maxChars = titleLen > 52 ? 24 : titleLen > 28 ? 20 : 17;
   const titleLines = wrapText(input.title, maxChars, 4);
   const lineHeight = Math.round(titleSize * 1.24);
-  const titleStartY = 420 - Math.round(((titleLines.length - 1) * lineHeight) / 2);
+  const centerY = seriesClean ? 470 + (seriesLines.length - 1) * 16 : 420;
+  const titleStartY = centerY - Math.round(((titleLines.length - 1) * lineHeight) / 2);
 
   const titleSvg = titleLines
     .map(
@@ -194,7 +220,7 @@ export function buildCoverSvg(input: Omit<CoverInput, 'cacheKey' | 'sessionId'>)
     )
     .join('\n  ');
 
-  const dividerY = Math.max(570, titleStartY + titleLines.length * lineHeight + 36);
+  const dividerY = Math.max(seriesClean ? 620 : 570, titleStartY + titleLines.length * lineHeight + 36);
   const labelY = dividerY + 86;
   const sublabelY = labelY + 46;
 
@@ -230,6 +256,7 @@ export function buildCoverSvg(input: Omit<CoverInput, 'cacheKey' | 'sessionId'>)
   <rect width="800" height="1200" fill="url(#bg)"/>
   <rect width="800" height="1200" fill="url(#glow)"/>
   ${v.ornament(v.accent, v.border)}
+  ${seriesSvg}
   ${titleSvg}
   <line x1="210" y1="${dividerY}" x2="590" y2="${dividerY}" stroke="${v.accent}" stroke-width="2" stroke-opacity="0.8"/>
   <circle cx="400" cy="${dividerY}" r="5" fill="${v.accent}"/>

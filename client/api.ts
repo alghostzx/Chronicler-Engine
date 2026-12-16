@@ -72,6 +72,7 @@ export interface Archive {
   id: string;
   session_id: string;
   volume_number: number;
+  title: string;
   summary_text: string;
   covered_page_start_index: number;
   covered_page_end_index: number;

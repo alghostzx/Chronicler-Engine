@@ -1,5 +1,5 @@
 import type { Page, Session } from '../db/types.js';
-import { buildCorpus } from './contextBuilder.js';
+import { buildChronicleSummary, buildCorpus, type ArchiveSummaryRef } from './contextBuilder.js';
 
 /** Fração (por peso em tokens) das páginas mais antigas que vira crônica (docs/narrador.md#compactação-livro-de-crônicas). */
 export const PAST_RATIO = 0.75;
@@ -78,24 +78,34 @@ REGRAS GERAIS:
 /** Alias mantido por compatibilidade — compartilha o mesmo prefixo de sistema de `COMPACTION_SYSTEM_PROMPT`. */
 export const COMPACTION_REFINE_SYSTEM_PROMPT = COMPACTION_SYSTEM_PROMPT;
 
-/** Prefixo comum a `preview` e `refine` (mundo + trecho original) para garantir cache hit no refine. */
-function buildCompactionPrefix(session: Pick<Session, 'world_context'>, past: WeightedPage[]): string {
+/** Prefixo comum a `preview` e `refine` (mundo + volumes anteriores + trecho original) para garantir cache hit no refine. */
+function buildCompactionPrefix(
+  session: Pick<Session, 'world_context'>,
+  past: WeightedPage[],
+  archives: ArchiveSummaryRef[] = [],
+): string {
   const world = session.world_context.trim() || '(sem contexto definido)';
+  const chronicle = buildChronicleSummary(archives);
+  const chronicleSection = chronicle
+    ? `\n\n# CRÔNICA ANTERIOR (volumes já compactados — apenas referência; não resuma esta seção)\n${chronicle}`
+    : '';
   return (
-    `# CONTEXTO DO MUNDO (apenas referência; não resuma esta seção)\n${world}\n\n` +
-    `# TRECHO DA HISTÓRIA ORIGINAL\n${buildCorpus(past)}`
+    `# CONTEXTO DO MUNDO (apenas referência; não resuma esta seção)\n${world}` +
+    chronicleSection +
+    `\n\n# TRECHO DA HISTÓRIA ORIGINAL\n${buildCorpus(past)}`
   );
 }
 
-/** Mensagem do usuário para o Arquivista: contexto do mundo (para grafia dos nomes) + trecho a condensar. */
+/** Mensagem do usuário para o Arquivista: contexto do mundo (para grafia dos nomes) + volumes anteriores + trecho a condensar. */
 export function buildCompactionRequest(input: {
   session: Pick<Session, 'world_context'>;
+  archives?: ArchiveSummaryRef[];
   past: WeightedPage[];
 }): { systemInstruction: string; userText: string } {
   return {
     systemInstruction: COMPACTION_SYSTEM_PROMPT,
     userText:
-      `${buildCompactionPrefix(input.session, input.past)}\n\n` +
+      `${buildCompactionPrefix(input.session, input.past, input.archives)}\n\n` +
       `# TAREFA — GERAR SINOPSE FACTUAL DENSA\n` +
       `Condense o trecho da história original acima em uma sinopse factual densa seguindo todas as regras.`,
   };
@@ -104,13 +114,14 @@ export function buildCompactionRequest(input: {
 /** Mensagem para auditar e enriquecer uma sinopse existente contra o trecho original. */
 export function buildCompactionRefineRequest(input: {
   session: Pick<Session, 'world_context'>;
+  archives?: ArchiveSummaryRef[];
   past: WeightedPage[];
   currentSummary: string;
 }): { systemInstruction: string; userText: string } {
   return {
     systemInstruction: COMPACTION_SYSTEM_PROMPT,
     userText:
-      `${buildCompactionPrefix(input.session, input.past)}\n\n` +
+      `${buildCompactionPrefix(input.session, input.past, input.archives)}\n\n` +
       `# SINOPSE ATUAL (para auditar, corrigir e enriquecer)\n${input.currentSummary.trim()}\n\n` +
       `# TAREFA — AUDITAR E ENRIQUECER A SINOPSE\n` +
       `1. Identifique e corrija quaisquer ERROS FACTUAIS da sinopse atual: alucinações (fatos que não ocorreram no texto), distorções de causa e efeito, trocas de quem fez ou disse o quê, inversões de ordem cronológica, estados incorretos de itens/personagens e grafias erradas de nomes próprios.\n` +
