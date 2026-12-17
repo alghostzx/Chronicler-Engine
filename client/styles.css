@@ -209,9 +209,9 @@
   --speaker-6: #c084fc;
 }
 
-/* --- Aventura (Guilda; esmeralda/petróleo + dourado, bg-main pedra clara / Srcery escuro) --- */
+/* --- Aventura (Guilda; esmeralda/petróleo + dourado, menta claro / petróleo escuro) --- */
 .theme-aventura.mode-light {
-  --bg-main: #e6e3da; /* pedra / linho claro */
+  --bg-main: #e4f1ee; /* menta-celeste claro */
   --bg-panel: #d6eae5; /* verde-água suave */
   --text-main: #12292d; /* petróleo escuro */
   --text-muted: #45656a; /* ardósia */
@@ -235,7 +235,7 @@
   --speaker-6: #0c635c; /* turquesa escuro */
 }
 .theme-aventura.mode-dark {
-  --bg-main: #12110f; /* marrom Srcery escuro */
+  --bg-main: #0d1b1e; /* petróleo abissal escuro */
   --bg-panel: #142629; /* petróleo escuro */
   --text-main: #edf6f4; /* branco-marfim fresco */
   --text-muted: #98bbb6; /* verde-névoa */

@@ -54,7 +54,7 @@ const THEME_VISUALS: Record<string, ThemeVisual> = {
       </g>`,
   },
   aventura: {
-    bgOuter: '#12110f',
+    bgOuter: '#0d1b1e',
     bgInner: '#182d31',
     accent: '#2ecc71',
     title: '#fbbf24',
