@@ -338,10 +338,10 @@ for (const theme of THEMES) {
       if (theme === 'cyberpunk' && mode === 'dark' && !vp.mobile) {
         await open(page, `#/s/${volumeId}`, '.page-card[data-page-id]');
         await page.getByRole('button', { name: 'Contexto da sessão' }).click();
-        await page.getByRole('tab', { name: 'Crônica' }).click();
+        await page.getByRole('tab', { name: 'Crônica', exact: true }).click();
         const read = page.getByRole('link', { name: /^Ler as 3 páginas$/ });
         await read.waitFor({ timeout: 3000 });
-        await page.getByRole('button', { name: 'Salvar Volume 1 em Markdown' }).waitFor({ timeout: 3000 });
+        await page.getByRole('button', { name: 'Exportar Volume 1 em EPUB' }).waitFor({ timeout: 3000 });
         await page.mouse.move(5, 5);
         await page.waitForTimeout(300);
         await page.screenshot({ path: path.join(OUT, 'volumes-gaveta.png') });
@@ -385,7 +385,7 @@ for (const theme of THEMES) {
       await dlgCard.getByRole('button', { name: 'Refazer diálogo' }).click();
       await page.getByRole('dialog').getByRole('button', { name: 'Refazer diálogo' }).click();
       try {
-        await page.getByText('Refazendo diálogo — Falando com: Elena').waitFor({ timeout: 4000 });
+        await page.getByText('Refazendo diálogo — Elena').waitFor({ timeout: 4000 });
         const redo = await page.evaluate(inspect, 'tome' as const);
         mark('refazer diálogo', redo.problems);
         const state = await page.evaluate(() => ({
@@ -402,9 +402,9 @@ for (const theme of THEMES) {
           await page.locator('.page-card[data-page-index="2"]').evaluate((c) => c.scrollIntoView({ block: 'start' }));
           await page.screenshot({ path: path.join(OUT, `dialogo-refazendo-${vp.mobile ? 'celular' : 'desktop'}.png`) });
         }
-        await page.getByRole('button', { name: 'Descartar', exact: true }).click();
+        await page.getByRole('button', { name: 'Cancelar diálogo', exact: true }).click();
         await page.getByRole('dialog').getByRole('button', { name: 'Descartar' }).click();
-        await page.getByText('Refazendo diálogo — Falando com: Elena').waitFor({ state: 'detached', timeout: 4000 });
+        await page.getByText('Refazendo diálogo — Elena').waitFor({ state: 'detached', timeout: 4000 });
         if ((await page.locator('.page-card[data-page-id]').count()) !== 4) report.problems.push('[refazer] descartar deveria manter as 4 páginas');
       } catch (e) {
         report.problems.push(`[refazer] fluxo falhou (${(e as Error).message.split('\n')[0]})`);

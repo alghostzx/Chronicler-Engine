@@ -49,6 +49,10 @@ Montado por `buildNarratorRequest` ([`src/ai/contextBuilder.ts`](../src/ai/conte
 # CONTEXTO DO MUNDO
 <session.world_context ou "(sem contexto definido)">
 
+# CRÔNICA ANTERIOR (volumes compactados)   ← incluída dinamicamente quando há volumes em chronicle_archives
+## Volume 1 — <título opcional>
+<summary_text do Volume 1>
+
 # CORPUS NARRATIVO (história até aqui)
 <generated_text das páginas ativas anteriores unidas por "\n\n", ou "(a história ainda não começou)">
 

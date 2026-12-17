@@ -10,12 +10,14 @@ A cada turno, o payload enviado ao Gemini segue esta ordem (função pura em [`s
 ┌─────────────────────────────────────────────────────────────┐
 │ 1. SYSTEM INSTRUCTION  = sessions.system_rules              │
 ├─────────────────────────────────────────────────────────────┤
-│ 2. # CONTEXTO DO MUNDO     (world_context + volumes)        │
-│ 3. # CORPUS NARRATIVO      (generated_text das páginas      │
+│ 2. # CONTEXTO DO MUNDO     (sessions.world_context)         │
+│ 3. # CRÔNICA ANTERIOR      (sinopses de chronicle_archives, │
+│                             injetadas dinamicamente)        │
+│ 4. # CORPUS NARRATIVO      (generated_text das páginas      │
 │                             ativas, em ordem)               │
-│ 4. # AÇÃO / ESBOÇO DO JOGADOR PARA A PRÓXIMA CENA           │
+│ 5. # AÇÃO / ESBOÇO DO JOGADOR PARA A PRÓXIMA CENA           │
 └─────────────────────────────────────────────────────────────┘
-   (2, 3 e 4 formam um único turno de usuário, nessa ordem)
+   (2 a 5 formam um único turno de usuário, nessa ordem)
 ```
 
 - O modelo usado é `sessions.model` → padrão global → *fallback* (o primeiro Flash listado, com aviso na UI). O identificador fica em `narrative_pages.model_identifier`.
@@ -99,9 +101,9 @@ Quando o HP está baixo, a compactação transforma as páginas antigas em um **
 1. **Escolha da página limite (com sugestão 75/25 por peso)** ([`src/ai/compaction.ts`](../src/ai/compaction.ts)). Por padrão, o *Corpus Passado* sugerido é o maior prefixo cronológico das páginas ativas cujo peso (tamanho do texto, aproximando tokens) não passa de 75% do total (`splitForCompaction`), mas o autor pode selecionar qualquer página ativa da primeira até a penúltima (`splitAtPage`); o resto é o *Corpus Ativo*. Sempre sobra ao menos 1 página de cada lado; com menos de 2 páginas ativas a API responde `409`.
 2. **Minuta.** `POST /api/sessions/:id/compact/preview` aceita opcionalmente `{ covered_page_end_index }` (ou usa o corte padrão de 75% se omitido) e envia ao modelo (texto livre, sem JSON, com timeout de inatividade estendido de 300 s em `COMPACTION_IDLE_TIMEOUT_MS` para suportar centenas de milhares de tokens de entrada) só o Corpus Passado e o mundo (como referência de grafia), sob o prompt do "Arquivista Editorial" (sinopse factual densa e concisa, guiada integralmente pelos fatos da Regra 2, sem fração nem teto de palavras fixos). Responde `{ summary_text, covered_page_start_index, covered_page_end_index, pages_to_archive, pages_to_keep, next_volume_number, model }`. **Não grava nada.**
 3. **Revisão humana e refinamento opcional.** No modal, o autor escolhe até qual página compactar no `<select>`, clica em **Gerar minuta** e revisa a sinopse no campo de texto. Se desejar que a IA confira se algum fato ou detalhe relevante ficou para trás, pode clicar em **Revisar e enriquecer** (`POST /api/sessions/:id/compact/refine`), que audita o texto original contra a sinopse atual e devolve uma versão integrada, preservando edições manuais.
-4. **Consolidação.** `POST /api/sessions/:id/compact/commit` recebe a sinopse editada e a faixa; valida que é exatamente um prefixo das páginas ativas e que a última página é preservada (senão `409`: gere nova minuta). Numa única transação: cria o volume em `chronicle_archives`, marca as páginas como `is_archived` e anexa ao `world_context` o trecho `## Crônica — Volume N` + sinopse (qualquer falha desfaz tudo). Logo após o commit da transação, os trechos em cache de áudio (`page_audio_chunks`) das páginas arquivadas são liberados com `incremental_vacuum` (mantendo o MP3 final em `page_audio`).
+4. **Consolidação.** `POST /api/sessions/:id/compact/commit` recebe a sinopse editada, um `title` opcional e a faixa; valida que é exatamente um prefixo das páginas ativas e que a última página é preservada (senão `409`: gere nova minuta). Numa única transação: cria o volume em `chronicle_archives`, marca as páginas como `is_archived` e atualiza o `updated_at` da sessão (qualquer falha desfaz tudo), **sem** alterar `world_context` — as sinopses dos volumes são injetadas dinamicamente no contexto das chamadas de IA (`# CRÔNICA ANTERIOR (volumes compactados)`). Logo após o commit da transação, os trechos em cache de áudio (`page_audio_chunks`) das páginas arquivadas são liberados com `incremental_vacuum` (mantendo o MP3 final em `page_audio`).
 
-Preview e commit exigem a trava da sessão e ausência de diálogo ativo. O HP volta a subir porque as páginas arquivadas saem do corpus e a sinopse (bem menor) entra no mundo.
+Preview e commit exigem a trava da sessão e ausência de diálogo ativo. O HP volta a subir porque as páginas arquivadas saem do corpus e dão lugar à sinopse (bem menor) do volume. Título e sinopse podem ser editados depois via `PUT /api/archives/:id`.
 
 ### Páginas consumidas continuam legíveis
 

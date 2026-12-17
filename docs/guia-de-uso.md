@@ -48,27 +48,26 @@ Os detalhes (sigilo, verificação de fidelidade, por que prosa e não transcri�
 
 A barra de **HP** mostra quanto do limite de tokens do contexto ainda está livre (verde, amarelo, vermelho). Quando fica baixa, o botão **Compactar Crônica** pulsa:
 
-1. Você escolhe **até qual página** compactar (a caixa de seleção já vem posicionada na sugestão de ~75% do peso do texto, sempre preservando ao menos a última página) e clica em **Gerar minuta**.
+1. Você escolhe **até qual página** compactar (a caixa de seleção já vem posicionada na sugestão de ~75% do peso do texto, sempre preservando ao menos a última página), pode informar um **título opcional** para o volume e clica em **Gerar minuta**.
 2. Você **revisa e edita** a minuta da sinopse. Se desejar que a IA audite se algum detalhe ficou para trás, clique em **Revisar e enriquecer** (pode repetir para novas passadas de auditoria).
 3. Ao terminar a revisão, clique em **Consolidar Volume N**.
-3. As páginas consumidas viram um **volume**: saem do contexto da IA (e do HP), e a sinopse entra no mundo da crônica.
+4. As páginas consumidas viram um **volume**: saem do contexto da IA (e do HP), e a sinopse passa a ser injetada dinamicamente nas chamadas do Narrador (sem poluir o texto de **Mundo**).
 
-As páginas dos volumes **continuam legíveis**: o painel *Contexto → Crônica* lista cada volume, com a sinopse, o botão **Ler as N páginas** (uma tela própria, somente leitura, com navegação entre volumes) e o ícone para salvar o volume. Elas não podem ser editadas nem usadas como ponto de ramificação, mas podem ser narradas por voz e exportadas. Mais em [Narrador](narrador.md).
+As páginas dos volumes **continuam legíveis**: o painel *Contexto → Crônica* lista cada volume com seus botões de ação (**Ler as N páginas**, **Exportar EPUB/Markdown** e **Editar** título/sinopse) no topo, acima da sinopse. Elas não podem ser editadas nem usadas como ponto de ramificação, mas podem ser narradas por voz e exportadas. Mais em [Narrador](narrador.md).
 
 ## Contexto e opções da crônica
 
-No painel **Contexto** (gaveta à direita), a barra de abas traz ícones com dicas (tooltips) para:
+No painel **Contexto** (gaveta à direita), a barra de abas traz ícones com dicas (tooltips) nesta ordem:
 
-- **Índice** (🗎): lista todas as páginas do Tomo atual (`Página N`, com selo *Diálogo com {NPC}* nas páginas de diálogo) para pular direto ao topo da página desejada; inclui o switch *Mostrar páginas arquivadas em crônicas* para listar também as páginas já resumidas em volumes e abri-las diretamente na posição correspondente do leitor de volume;
-- **Mundo** (🌍︎): o texto de mundo e personagens que o Narrador recebe como contexto fixo (as sinopses dos volumes são anexadas aqui);
+- **Índice** (🗎): barra de **HP** + botão **Compactar Crônica** no topo e lista de todas as páginas do Tomo atual (`Página N`, com selo *Diálogo com {NPC}* nas páginas de diálogo) para pular direto ao topo da página desejada; inclui o switch *Mostrar páginas arquivadas em crônicas* para listar também as páginas já resumidas em volumes e abri-las diretamente na posição correspondente do leitor de volume;
+- **Crônica** (🕮): os volumes compactados (`Volume N — Título`), com acesso rápido para ler, exportar (EPUB/Markdown) ou editar título e sinopse;
+- **Mundo** (🌍︎): o texto de mundo e personagens que o Narrador recebe como contexto fixo;
 - **Regras** (⚖): as instruções de sistema do Narrador, com o botão *Restaurar padrão*;
-- **Modelo** (❖): modelo Gemini da crônica (padrão global ou escolha própria) e o limite de tokens;
-- **Voz** (🗣︎): geração automática de áudio (herdar do padrão global, ligada ou desligada);
-- **Crônica** (🕮): os volumes compactados e suas sinopses.
+- **Opções da Crônica** (⚙): modelo Gemini e limite de tokens da sessão, narração automática por voz e ativação de compartilhamento por permalink.
 
 ## Temas e modo claro/escuro
 
-São **4 temas** (Medieval, Cyberpunk, Pós-apocalíptico, Contemporâneo), cada um em variação clara e escura: 8 combinações, todas verificadas em um navegador headless. O tema é escolhido por crônica (ícone de paleta no cabeçalho); o modo (*Automático*, *Claro*, *Escuro*) é uma preferência do navegador e, por padrão, segue o sistema. Exemplos em [Capturas de tela](capturas-de-tela.md).
+São **5 temas** (Medieval, Aventura, Cyberpunk, Pós-apocalíptico, Contemporâneo), cada um em variação clara e escura: 10 combinações, todas verificadas em um navegador headless. O tema é escolhido por crônica (ícone de paleta no cabeçalho); o modo (*Automático*, *Claro*, *Escuro*) é uma preferência do navegador e, por padrão, segue o sistema. Exemplos em [Capturas de tela](capturas-de-tela.md).
 
 ## Exportar em Markdown
 
