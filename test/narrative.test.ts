@@ -204,6 +204,19 @@ describe('PUT /narrative/pages/:id (edição direta)', () => {
         .statusCode,
     ).toBe(409);
   });
+
+  it('aceita textos longos (acima de 20.000 caracteres, como páginas compostas)', async () => {
+    const a = t.repos.pages.append(sessionId, { player_instruction: 'i1', generated_text: 'um' });
+    const longText = 'Texto longo de página composta. '.repeat(1_600); // ~51.200 caracteres
+    const res = await t.app.inject({
+      method: 'PUT',
+      url: `/api/narrative/pages/${a.id}`,
+      payload: { generated_text: longText },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().page.generated_text).toBe(longText);
+    expect(t.repos.pages.get(a.id)!.generated_text).toBe(longText);
+  });
 });
 
 describe('POST /narrative/pages/:id/regenerate', () => {

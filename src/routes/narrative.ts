@@ -159,7 +159,7 @@ export function registerNarrativeRoutes(app: FastifyInstance, ctx: AppContext): 
           type: 'object',
           required: ['generated_text'],
           additionalProperties: false,
-          properties: { generated_text: { type: 'string', minLength: 1, maxLength: 20000 } },
+          properties: { generated_text: { type: 'string', minLength: 1 } },
         },
       },
     },
