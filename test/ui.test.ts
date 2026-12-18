@@ -1008,4 +1008,46 @@ describe('UI — sessão', () => {
     expect(dockTa.style.height).toBe('300px');
     expect(dockTa.style.overflowY).toBe('hidden');
   });
+
+  it('decompositor de prompt: destaca o botão em prompts longos, abre modal editável e gera página composta', async () => {
+    await openNewSession();
+    const dockTa = byLabel('Instrução para o Narrador') as HTMLTextAreaElement;
+    const decomposeBtn = byLabel('Decompor prompt em partes') as HTMLButtonElement;
+    expect(decomposeBtn.disabled).toBe(true);
+    expect(decomposeBtn.getAttribute('data-decompose-suggest')).toBeNull();
+
+    // Prompt curto habilita sem destaque
+    type(dockTa, 'Cena curta inicial.');
+    expect(decomposeBtn.disabled).toBe(false);
+    expect(decomposeBtn.getAttribute('data-decompose-suggest')).toBeNull();
+
+    // Prompt longo (>= 1500 chars) ativa destaque visual sutil
+    const longPrompt = 'Narre os cinco dias na torre com muitos diálogos. '.repeat(35);
+    type(dockTa, longPrompt);
+    expect(decomposeBtn.getAttribute('data-decompose-suggest')).toBe('true');
+
+    // Abre o modal de decomposição
+    gateway.queue(
+      JSON.stringify({
+        shared_rules: 'Vitórias em 1 golpe.',
+        parts: [
+          { title: 'Dia 1', prompt: 'Sub-prompt do dia 1.' },
+          { title: 'Dia 2', prompt: 'Sub-prompt do dia 2.' },
+        ],
+      }),
+    );
+    click(decomposeBtn);
+    const rulesTa = await waitFor(() => byLabel('Regras fixas da sequência') as HTMLTextAreaElement | null, 'modal de decomposição');
+    expect(rulesTa.value).toBe('Vitórias em 1 golpe.');
+    const part1Ta = byLabel('Sub-prompt da Parte 1') as HTMLTextAreaElement;
+    expect(part1Ta.value).toBe('Sub-prompt do dia 1.');
+    type(part1Ta, 'Sub-prompt do dia 1 editado.');
+
+    // Confirma narração composta (2 partes -> 1 página concatenada)
+    gateway.queue(narratorJson('Prosa rica do Dia 1.'));
+    gateway.queue(narratorJson('Prosa rica do Dia 2.'));
+    click(button(/Narrar página composta \(2 partes\)/)!);
+    await waitFor(() => text().includes('Prosa rica do Dia 1.') && text().includes('Prosa rica do Dia 2.') && !button('Narrando…'), 'página composta renderizada');
+    expect(document.querySelectorAll('section.page-card')).toHaveLength(1);
+  });
 });
