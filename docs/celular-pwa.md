@@ -14,6 +14,7 @@ O Chronicler Engine é um **PWA instalável** (tem manifesto web e ícones): dá
 ## Comportamento no celular
 
 - No Tome e no leitor de volume a interface cabe exatamente na tela: cabeçalho no topo, campo de digitação embaixo e **só a área das páginas rola**, com a barra do navegador ou o teclado abertos.
+- O teclado virtual **não** é aberto automaticamente ao entrar numa crônica; quando você toca na caixa de texto com um rascunho grande e o teclado abre, a caixa ajusta a altura útil e ativa rolagem interna automaticamente.
 - A cor da barra de status acompanha o tema e o modo (claro/escuro) ativos.
 - A tela inicial empilha o logo em duas linhas.
 

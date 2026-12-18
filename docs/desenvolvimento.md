@@ -49,17 +49,17 @@ A chave da API é configurada pela interface (e gravada no banco local). O arqui
 
 ## Testes
 
-`npm test` roda o Vitest em `test/`. O Gemini é sempre simulado ([`test/helpers.ts`](../test/helpers.ts): `makeApp`, `withKey`, `FakeGateway`); a UI roda em **jsdom executando o bundle real do cliente contra o servidor Fastify** numa porta de loopback.
+`npm test` roda o Vitest em `test/` (com [`vitest.config.ts`](../vitest.config.ts) usando `isolate: false` para reutilizar workers sem perda de isolamento, já que cada suíte abre seu próprio SQLite `:memory:`). O Gemini é sempre simulado ([`test/helpers.ts`](../test/helpers.ts): `makeApp`, `withKey`, `FakeGateway`); a UI roda em **jsdom executando o bundle real do cliente contra o servidor Fastify** numa porta de loopback.
 
 | Área | Arquivos principais (`test/<nome>.test.ts`) |
 | --- | --- |
-| Saúde, configurações e sessões | `health`, `settings`, `sessions` |
-| Núcleo narrativo e estabilidade | `contextBuilder`, `narrative`, `narrativeStream`, `tokens`, `compaction`, `stability` (`TurnRunner.withClaim` e timeout de 30 s) |
+| Saúde, configurações e sessões | `health`, `settings`, `sessions`, `draft` |
+| Núcleo narrativo, cache e estabilidade | `contextBuilder`, `narrative`, `narrativeStream`, `decompose`, `promptCache`, `tokens`, `compaction`, `stability` (`TurnRunner.withClaim` e timeouts) |
 | Diálogo | `dialogue`, `dialogueProse` |
-| Páginas, volumes e exportação | `archives`, `export`, `repositories`, `pageThemes` |
+| Páginas, volumes, compartilhamento e exportação | `archives`, `export`, `share`, `repositories`, `pageThemes` |
 | Banco | `repositories`, [`migrations.test.ts`](../test/migrations.test.ts) (usa [`test/fixtures/schemaV3.ts`](../test/fixtures/schemaV3.ts)) |
 | Voz e limitador de taxa | `ttsUnits`, `rateLimiter`, `audio`, `continuousPlayback` |
-| Interface | `ui`, `uiAudio`, `uiContinuous`, `clientSse`, `clientTheme`, `mobile`, `static`, `logo` |
+| Interface | `ui`, `uiAudio`, `uiContinuous`, `draftSync`, `clientSse`, `clientTheme`, `mobile`, `static`, `logo` |
 | Documentação | `docs` (executa o `check:docs`) |
 
 Os testes que protegem as regras inegociáveis do projeto estão listados em [Decisões](decisoes.md#invariantes-e-os-testes-que-os-protegem).
@@ -70,7 +70,7 @@ O jsdom não calcula layout, então há scripts que abrem um **Chromium headless
 
 | Script | O que verifica | Capturas em |
 | --- | --- | --- |
-| `check:paginas` | Cartão de página nos 8 temas (claro/escuro × 1280 px e 390 px): numeração, ações visíveis, clicáveis e distintas, contraste calculado no DOM, sem rolagem horizontal, sem sobreposição, tooltip, edição no cartão, leitor de volume, página de diálogo (narrada × crua) | `docs/screenshots/paginas/` |
+| `check:paginas` | Cartão de página nas 10 combinações (5 temas × claro/escuro × 1280 px e 390 px): numeração, ações visíveis, clicáveis e distintas, contraste calculado no DOM, sem rolagem horizontal, sem sobreposição, tooltip, edição no cartão, leitor de volume, página de diálogo (narrada × crua) | `docs/screenshots/paginas/` |
 | `check:mobile` | Layout do celular (390 px; alturas de tela cheia, com barra do navegador e com teclado) na sessão e no leitor, nos 8 temas: cabeçalho no topo, doca embaixo, só a área das páginas rola, campo visível, `theme-color`, manifesto instalável | `docs/screenshots/mobile/` |
 | `check:audio` | Narração por voz nos 8 temas × desktop/celular: ícone *Ouvir*, progresso, menu *Opções do áudio*, barra do player (reprodução real do MP3, uma página e modo contínuo com anterior/próxima), tooltips, leitor de volume, aba *Voz*, cartão em *Opções*. `ONLY=medieval-light-desktop` roda só as combinações listadas | `docs/screenshots/audio/` |
 | `check:inicio` | Tela inicial e *Opções* (vazio × com chave e crônicas; 320–1920 px): logo, contraste, alvos de 44 px, teclado, quadros (Esc, *Voltar*, *Fechar*, foco) e a volta ao tema da crônica | `docs/screenshots/inicio/` (não versionadas) |
@@ -113,7 +113,7 @@ Siga os 5 passos detalhados em [Modelo de dados — Como criar uma migração](m
 
 ## Integração Contínua (CI)
 
-O workflow [`.github/workflows/docker-publish.yml`](../.github/workflows/docker-publish.yml) dispara em todo *push* na branch `main` e em tags `v*.*.*`:
+O workflow [`.github/workflows/docker-publish.yml`](../.github/workflows/docker-publish.yml) dispara em *push* na branch `main` (ignorando alterações puras em `docs/**`, `*.md`, `.gitignore` e `.dockerignore` via `paths-ignore`) e em tags `v*.*.*`:
 
 1. **Job `check` (gate de qualidade):** em `ubuntu-latest` com Node 22, executa `npm ci`, `npm run typecheck:all` (servidor, cliente, testes e scripts), `npm test` e `npm run check:docs`.
 2. **Job `build-and-push` (`needs: check`):** só roda se `check` passar; constrói a imagem Docker multi-stage (que executa `npm run build` no estágio `builder`) e publica no GitHub Container Registry (`ghcr.io/alghostzx/chronicler-engine`).

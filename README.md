@@ -14,21 +14,21 @@ Plataforma de escrita e RPG narrativo colaborativo: você conduz a história e o
 
 ## Recursos
 
-- **Tome em páginas**: editar, re-gerar, ramificar e ler cada página isoladamente, com streaming em tempo real.
+- **Tome em páginas**: editar, re-gerar, ramificar e ler cada página isoladamente, com streaming em tempo real, **autosave de rascunho** sincronizado e **decompositor de prompts longos** (página composta com cache automático no lote).
 - **Modo Diálogo**: o Narrador abre uma conversa com um ou mais NPCs de persona isolada (com cérebro inspecionável/editável em tempo real); a conversa vira uma página em prosa, com as falas literais.
-- **HP do Narrador e compactação**: barra de contexto em tokens reais e sinopses revisáveis; as páginas antigas saem do contexto da IA, mas continuam legíveis e exportáveis.
-- **Narração por voz** (opcional): um narrador de voz grave lê as páginas em pt-BR, inclusive em **reprodução contínua**; o áudio fica guardado no SQLite.
+- **HP do Narrador e compactação**: barra de contexto em tokens reais (com alerta configurável), volumes nomeáveis e sinopses revisáveis injetadas dinamicamente no Narrador; as páginas antigas saem do contexto da IA, mas continuam legíveis e exportáveis.
+- **Narração por voz** (opcional e ocultável): um narrador de voz lê as páginas em pt-BR, inclusive em **reprodução contínua**; o áudio fica guardado no SQLite, e toda a UI de áudio pode ser ocultada globalmente para quem prefere o ElevenReader.
 - **5 temas × claro/escuro** (10 combinações, incluindo *Aventura — Guilda*), fontes empacotadas, sem CDN.
 - **Feito para o celular**: a interface cabe na tela e é instalável como PWA.
-- **Exportação e compartilhamento**: salvar em **Markdown** ou **EPUB 3** (por volume, com capa temática e páginas como capítulos) e **permalinks públicos** (`/share/p/<id>`) com capa PNG para importar direto em leitores como o ElevenReader; seus prompts nunca vazam.
+- **Exportação e compartilhamento**: salvar em **Markdown** ou **EPUB 3** (por volume, com capa temática destacando o título do volume, metadados `series`/`series_part` e páginas como capítulos) e **permalinks públicos** (`/share/p/<id>`) com capa PNG para importar direto em leitores como o ElevenReader; seus prompts nunca vazam.
 
 <p align="center">
-  <img src="docs/screenshots/03-tome-cyberpunk.png" alt="Tema Cyberpunk escuro, com a barra de HP" width="520">
+  <img src="docs/screenshots/03-tome-cyberpunk.png" alt="Tema Cyberpunk escuro, com a Doca unificada" width="520">
   &nbsp;
   <img src="docs/screenshots/08-celular-tome.png" alt="Tome no celular, tema Medieval claro" width="180">
 </p>
 
-Mais imagens (os 8 temas, diálogos, voz, celular) em [Capturas de tela](docs/capturas-de-tela.md).
+Mais imagens (os 5 temas em claro/escuro, diálogos, voz, celular) em [Capturas de tela](docs/capturas-de-tela.md).
 
 ## Começando
 

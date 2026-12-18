@@ -1,6 +1,6 @@
 # API REST e SSE
 
-Todas as rotas ficam sob `/api` e falam JSON, exceto as de SSE (geração de texto), áudio (MP3) e exportação (Markdown). Não há autenticação (veja [Segurança](arquitetura.md#segurança-e-privacidade)). Erros voltam como `{ error }` com a mensagem em pt-BR (mais `code`, como `missing_api_key` ou `truncation_required`, quando a interface precisa distinguir o caso); corpos inválidos ou com campos desconhecidos geram `400`.
+Todas as rotas da aplicação ficam sob `/api` e falam JSON, exceto as de SSE (geração de texto), áudio (MP3) e exportação (Markdown e EPUB 3); as rotas públicas de compartilhamento sob `/share/` devolvem HTML semântico e capas PNG. Não há autenticação (veja [Segurança](arquitetura.md#segurança-e-privacidade)). Erros voltam como `{ error }` com a mensagem em pt-BR (mais `code`, como `missing_api_key` ou `truncation_required`, quando a interface precisa distinguir o caso); corpos inválidos ou com campos desconhecidos geram `400`.
 
 > [!NOTE]
 > A lista de rotas deste documento é conferida contra o código por `npm run check:docs`: uma rota nova (ou removida) sem entrada aqui faz a verificação falhar.

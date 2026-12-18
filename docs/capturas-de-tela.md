@@ -7,7 +7,7 @@ Galeria completa da interface. As imagens são geradas por script (veja [Verific
 | | |
 | --- | --- |
 | ![Tela inicial com o logo e o menu](screenshots/01-tela-inicial.png) | ![Tema Cyberpunk escuro](screenshots/03-tome-cyberpunk.png) |
-| **Tela inicial**: logo Srcery, legenda e menu | **Cyberpunk (escuro)** com a barra de HP |
+| **Tela inicial**: logo Srcery, legenda e menu | **Cyberpunk (escuro)** com a Doca unificada |
 | ![Painel de contexto no tema Contemporâneo claro](screenshots/04-contexto-contemporaneo.png) | ![Menu de temas](screenshots/05-tema-menu.png) |
 | **Contemporâneo (claro)** com o painel de Contexto aberto | **Menu de tema** (o de modo claro/escuro funciona igual) |
 | ![Tooltip de um botão de ícone](screenshots/06-tooltip.png) | ![Gaveta com um volume, e o Tome continuando na página 4](screenshots/paginas/volumes-gaveta.png) |
@@ -17,7 +17,7 @@ Galeria completa da interface. As imagens são geradas por script (veja [Verific
 | ![Página de Opções](screenshots/11-opcoes.png) | ![Tome no tema Medieval escuro, com um diálogo em andamento](screenshots/02-tome-medieval.png) |
 | **Opções**: conexão com o Gemini e narração por voz | **Medieval (escuro)** com um diálogo com a NPC Elena em andamento |
 | ![Índice de páginas na gaveta de contexto](screenshots/12-gaveta-indice.png) | |
-| **Índice de páginas**: navegação direta entre as páginas ativas e volumes arquivados na gaveta de contexto | |
+| **Índice de páginas**: barra de HP + Compactar Crônica no topo e navegação direta entre páginas ativas e volumes arquivados | |
 
 ## Diálogos
 
@@ -67,7 +67,7 @@ Gerado por `npm run check:audio`:
 | ![Menu Opções do áudio (Medieval escuro)](screenshots/audio/medieval-dark-desktop-menu.png) | ![Leitor de volume com a barra do player (Cyberpunk escuro, celular)](screenshots/audio/cyberpunk-dark-celular-volume.png) |
 | **Opções do áudio** no rodapé da página: baixar, gerar de novo, apagar | **Leitor de volume**: a barra fica fixa no fim da tela |
 | ![Cartão de configurações de voz (Medieval claro)](screenshots/audio/medieval-light-desktop-config-voz.png) | ![Aba Voz da gaveta (Medieval escuro)](screenshots/audio/medieval-dark-desktop-gaveta-voz.png) |
-| **Opções → Narração por voz**: voz, modelo, estilo, amostra e armazenamento | **Aba Voz** da gaveta: geração automática por crônica |
+| **Opções → Narração por voz**: voz, modelo, estilo, amostra e armazenamento | **Opções da Crônica → Narração por voz**: geração automática por crônica |
 
 Veja [Narração por voz](narracao-por-voz.md).
 

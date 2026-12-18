@@ -23,11 +23,11 @@ Sempre que há uma faixa carregada, uma **barra fixa** aparece entre o Tome e a 
 
 ## Geração automática
 
-Opcional e desligada por padrão: a opção global **Narrar automaticamente cada página nova** fica no cartão *Narração por voz* da página **Opções**; cada crônica pode **herdar** esse padrão ou forçar *ligada*/*desligada* na aba **Voz** da gaveta de contexto. A opção é **única**: vale também para a página criada ao encerrar um diálogo (as falas soltas durante a conversa nunca são narradas).
+Opcional e desligada por padrão: a opção global **Narrar automaticamente cada página nova** fica no cartão *Narração por voz* da página **Opções**; cada crônica pode **herdar** esse padrão ou forçar *ligada*/*desligada* na aba **Opções da Crônica** (seção *Narração por voz*) da gaveta de contexto. A opção é **única**: vale também para a página criada ao encerrar um diálogo (as falas soltas durante a conversa nunca são narradas).
 
 ## Configuração
 
-Na página **Opções**: voz (30 vozes pré-definidas do Gemini, com o traço de cada uma), modelo (`gemini-3.8-flash-tts` padrão ou `gemini-3.8-flash-lite-tts`, mais barato), **estilo** (ritmo e tom; padrão `voz grave, rouca e pausada de um velho narrador`; a idade e o sotaque vêm da escolha da voz, não do estilo), **Ouvir amostra**, *Restaurar padrão*, uso de armazenamento e *Apagar todos os áudios*. Os valores globais ficam em `app_settings` (`tts_auto_default`, `tts_model`, `tts_voice`, `tts_style`).
+Na página **Opções**: chave global **Habilitar narração por voz nativa (Gemini TTS)** (`tts_enabled` — quando desligada, oculta todos os botões de áudio das páginas, volumes e gaveta e bloqueia geração automática, preservando os áudios já salvos), voz (30 vozes pré-definidas do Gemini, com o traço de cada uma), modelo (`gemini-3.8-flash-tts` padrão ou `gemini-3.8-flash-lite-tts`, mais barato), **estilo** (ritmo e tom; padrão `voz grave, rouca e pausada de um velho narrador`; a idade e o sotaque vêm da escolha da voz, não do estilo), **Ouvir amostra**, *Restaurar padrão*, uso de armazenamento e *Apagar todos os áudios*. Os valores globais ficam em `app_settings` (`tts_enabled`, `tts_auto_default`, `tts_model`, `tts_voice`, `tts_style`).
 
 ## Reprodução contínua
 
@@ -61,7 +61,7 @@ Enquanto roda:
 
 ### API do Gemini
 
-Os modelos `gemini-3.8-flash-tts` e `gemini-3.8-flash-lite-tts` só funcionam bem pela **Interactions API** (`ai.interactions.create`, `response_format: { type: 'audio' }`, voz em `generation_config.speech_config`, estilo como anotação `speech_metadata` no texto). Em `generateContent` o estilo escrito no texto é lido em voz alta e `systemInstruction` é rejeitado. A resposta unária é WAV 24 kHz mono 16 bits. `GeminiGateway.synthesize` ([`src/ai/gateway.ts`](../src/ai/gateway.ts)) normaliza os erros (`SynthesisError`, com `retryable` para 429/5xx/rede) em mensagens pt-BR; o *timeout* de cada síntese é de 3 min. As vozes da *Voice Library* e do *Voice Design* foram experimentadas e **não** são usadas (o Voice Design criaria recursos persistentes na conta do usuário).
+Os modelos `gemini-3.8-flash-tts` e `gemini-3.8-flash-lite-tts` só funcionam bem pela **Interactions API** (`ai.interactions.create`, `response_format: { type: 'audio' }`, voz em `generation_config.speech_config`, estilo como anotação `speech_metadata` no texto e `cache_control: { mode: 'off' }`). Em `generateContent` o estilo escrito no texto é lido em voz alta e `systemInstruction` é rejeitado. A resposta unária é WAV 24 kHz mono 16 bits. `GeminiGateway.synthesize` ([`src/ai/gateway.ts`](../src/ai/gateway.ts)) normaliza os erros (`SynthesisError`, com `retryable` para 429/5xx/rede) em mensagens pt-BR; o *timeout* de cada síntese é de 5 min (`SYNTHESIS_TIMEOUT_MS` = 300 s). As vozes da *Voice Library* e do *Voice Design* foram experimentadas e **não** são usadas (o Voice Design criaria recursos persistentes na conta do usuário).
 
 ### Pipeline ([`src/tts/`](../src/tts))
 

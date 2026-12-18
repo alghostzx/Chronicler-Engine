@@ -7,8 +7,8 @@ Do primeiro acesso à rotina de escrita. Para instalar e subir o servidor, veja 
 1. No menu inicial, abra **Opções** e informe a chave em *Conexão com o Gemini* (*Validar e salvar*). Enquanto não há chave, o menu avisa e o item *Opções* pulsa. A chave é testada na hora, gravada **apenas** no SQLite local e nunca devolvida ao navegador. Crie uma em [Google AI Studio](https://aistudio.google.com/apikey).
 2. Ainda em *Opções*, escolha o **modelo padrão** na lista (ela é consultada na API; *Atualizar* consulta de novo). O padrão inicial é `gemini-3.8-flash`. Volte pelo ícone de seta.
 3. Em **Nova Crônica**, dê um título, escolha o tema visual, o limite de tokens do contexto (padrão: 1.000.000) e, se quiser, descreva o mundo e os personagens. Para retomar uma crônica, use **Continuar**.
-4. No Tome, descreva o que o seu personagem faz e envie com `Enviar` ou `Ctrl+Enter`. O Narrador responde em prosa, em tempo real.
-5. Use o painel **Contexto** (ícone à direita no cabeçalho) para editar mundo e personagens e ler os volumes compactados, **Salvar em Markdown** para exportar, e acompanhe o **HP** na barra inferior: perto de zero, o botão *Compactar Crônica* pulsa.
+4. No Tome, descreva o que o seu personagem faz e envie com `↑` (**Enviar**) ou `Ctrl+Enter` (o rascunho é salvo automaticamente no servidor enquanto você digita). Para esboços muito longos com várias cenas, use o ícone de camadas (**Decompor prompt em partes**) ao lado de Enviar para fatiar, revisar e narrar em página composta. O Narrador responde em prosa, em tempo real.
+5. Use o painel **Contexto** (ícone à direita no cabeçalho) para acompanhar o **HP** e compactar a crônica (no topo da aba **Índice**), ler/renomear volumes (aba **Crônica**), editar mundo e regras, e **Salvar em Markdown** no cabeçalho para exportar. Quando o HP cai abaixo do limite configurado, um alerta com atalho para compactar aparece direto na Doca.
 
 ## O Tome e as páginas
 
@@ -20,9 +20,10 @@ No rodapé de cada página há ícones sempre visíveis, com tooltip:
 | --- | --- | --- |
 | 🔊 | Ouvir esta página | Gera (ou toca) a narração por voz |
 | ⋮ | Opções do áudio | Baixar o .mp3, gerar de novo ou apagar a narração (só aparece com áudio pronto) |
-| ▶ | Reproduzir a partir daqui | Reprodução contínua (ver [Narração por voz](narracao-por-voz.md#reprodução-contínua)); não aparece na última página |
+| ▶ | Reproduzir a partir daqui | Reprodução contínua (ver [Narração por voz](narracao-por-voz.md#reprodução-contínua)); desabilitado na última página |
 | ✎ | Editar o texto | Edita dentro do cartão. As páginas seguintes **não** são afetadas |
-| 💬 | Editar o prompt e re-gerar | Refaz a página e **descarta as posteriores** (com aviso e contagem) |
+| 💬 | Editar o prompt e re-gerar | Refaz a página (normal ou via **Decompor**) e **descarta as posteriores** (com aviso e contagem) |
+| 🔗 | Copiar permalink | Copia o link público `/share/p/<id>` da página (só aparece quando o compartilhamento está ativo na crônica) |
 | ⑂ | Ramificar a partir desta página | Descarta as posteriores para você continuar dali (desabilitado na última página) |
 
 Nas páginas de diálogo, o 💬 vira *Refazer diálogo*, e as que ainda estão como transcrição crua ganham a pena 🪶 *Narrar diálogo* (veja abaixo). A lista exata de ações e seus estados está em [Interface](interface.md#cartão-de-página).
@@ -33,10 +34,10 @@ Editar o texto de uma página apaga o áudio dela (o áudio guardado deixa de co
 
 O Narrador pode abrir uma conversa direta com um ou mais NPCs. Cada NPC é uma persona isolada, que **não conhece o resto da história** (nem os segredos dos outros NPCs); o Narrador escolhe o nome de cada participante e como você será chamado na cena.
 
-- Você conversa pela Doca, que passa a mostrar "Falando com: …". Ao lado de **Falar**, o botão **Passar a vez** permite que você fique em silêncio numa rodada para apenas ouvir os personagens reagirem ou conversarem entre si. Recarregar a página retoma a cena.
+- Você conversa pela Doca, que alterna para os controles de diálogo (**✓ Encerrar**, **✕ Cancelar**, **⏭ Passar a vez** e **↑ Falar**). O botão **Passar a vez** permite que você fique em silêncio numa rodada para apenas ouvir os personagens reagirem ou conversarem entre si. Recarregar a página retoma a cena.
 - No cabeçalho do cartão de diálogo, cada participante aparece como um botão **🧠 Nome** ao lado de **+ Personagem**: clique em um personagem para **ver ou alterar o "cérebro"** (`dynamic_system_prompt`) e conduzir a conversa autoralmente (ou removê-lo da roda), ou clique em **+ Personagem** para incluir mais alguém na conversa (escrevendo o cérebro manualmente ou usando **Gerar cérebro com IA**).
 - Em diálogos com mais de um NPC, os turnos seguem a ordem da fila após a sua fala (e um NPC pode pular sua vez se não tiver nada relevante a acrescentar, garantindo-se sempre ao menos uma resposta por rodada).
-- Quem encerra é você: **Encerrar diálogo** ou **Descartar**. O NPC apenas *sinaliza* que quer terminar, destacando o botão.
+- Quem encerra é você: **Encerrar** ou **Cancelar diálogo**. O NPC apenas *sinaliza* que quer terminar, destacando o botão.
 - Ao encerrar, a conversa **vira uma página** (selo *Diálogo com …*): o Narrador escreve a prosa em volta das falas, que ficam **literais**, em discurso direto e sem rótulos de falante. Se ele alterar alguma fala, tenta de novo (até 3 vezes); no pior caso a conversa é salva como transcrição crua (`**Nome:** fala`), com um aviso.
 - **Narrar diálogo** (pena) transforma uma página crua (do fallback ou de versões antigas) em prosa, **sem mexer nas páginas seguintes**, porque as falas, e portanto a história, não mudam.
 - **Refazer diálogo** abre uma nova conversa com o mesmo NPC **sem apagar nada**: a página antiga (e as seguintes) só são substituídas quando você encerra o novo diálogo. *Descartar* mantém tudo como estava.
@@ -46,7 +47,7 @@ Os detalhes (sigilo, verificação de fidelidade, por que prosa e não transcri�
 
 ## HP, compactação e volumes
 
-A barra de **HP** mostra quanto do limite de tokens do contexto ainda está livre (verde, amarelo, vermelho). Quando fica baixa, o botão **Compactar Crônica** pulsa:
+A barra de **HP** (no topo da aba **Índice** da gaveta) mostra quanto do limite de tokens do contexto ainda está livre (verde, amarelo, vermelho). Quando fica baixa, o botão **Compactar Crônica** pulsa e um alerta com atalho aparece na Doca:
 
 1. Você escolhe **até qual página** compactar (a caixa de seleção já vem posicionada na sugestão de ~75% do peso do texto, sempre preservando ao menos a última página), pode informar um **título opcional** para o volume e clica em **Gerar minuta**.
 2. Você **revisa e edita** a minuta da sinopse. Se desejar que a IA audite se algum detalhe ficou para trás, clique em **Revisar e enriquecer** (pode repetir para novas passadas de auditoria).

@@ -25,7 +25,7 @@ A cada turno, o payload enviado ao Gemini segue esta ordem (função pura em [`s
 
 ### Isolamento das meta-instruções
 
-Cada página guarda o `player_instruction` que a originou, para auditoria e re-geração. Mas ao gerar a página N+1, **só o `generated_text` das páginas 1…N entra no corpus**: os prompts anteriores do jogador são omitidos. Páginas arquivadas em volumes também ficam fora (a sinopse delas está no mundo). Isso é um invariante testado (ver [Decisões](decisoes.md#invariantes-e-os-testes-que-os-protegem)).
+Cada página guarda o `player_instruction` que a originou, para auditoria e re-geração. Mas ao gerar a página N+1, **só o `generated_text` das páginas 1…N entra no corpus**: os prompts anteriores do jogador são omitidos. Páginas arquivadas em volumes também ficam fora (as sinopses delas são injetadas dinamicamente em `# CRÔNICA ANTERIOR`). Isso é um invariante testado (ver [Decisões](decisoes.md#invariantes-e-os-testes-que-os-protegem)).
 
 ## Regras do Narrador
 
@@ -73,9 +73,17 @@ O texto gerado por cada prompt é uma **página** do Tome. O título do cartão 
 
 `POST /api/narrative/pages/:id/branch` descarta as páginas ativas posteriores (sem gerar nada) para o autor continuar dali. Exige `confirm_truncate` se houver posteriores (`409 truncation_required`) e responde `{ discarded, last_page_id }`. É recusado com diálogo ativo ou geração concorrente. Na UI, fica desabilitado na última página.
 
+### Decompositor de Prompt (Página Composta)
+
+Para esboços muito longos com múltiplas cenas, o autor pode usar o botão **Decompor** na Doca (com destaque sutil a partir de 1.500 caracteres) ou no modal *Prompt de Origem*:
+
+1. `POST /api/sessions/:id/narrative/decompose` envia até 5 páginas recentes como prosa contínua + o esboço longo (`disableCache: true`) e retorna `{ shared_rules, parts: [{ title, prompt }] }`.
+2. O modal permite revisar/editar `shared_rules`, cada sub-prompt, adicionar/remover partes ou clicar em **Re-fatiar** com uma orientação opcional.
+3. Ao confirmar, `narrative/next` (ou `regenerate`) recebe `composed_parts` e `composed_shared_rules` e executa `TurnRunner.runComposed`: cada parte roda em sequência no mesmo stream SSE (`Narrando parte X de N…`), passando a prosa já gerada no corpus, com **prompt cache ativo automaticamente no lote** (`disableCache: false` → 95% de desconto nas partes 2..N), suprimindo `dialogue_trigger` antes da última parte e gravando **1 única página** atômica com o prompt original completo (se qualquer parte falhar, nada é gravado).
+
 ## HP do Narrador
 
-A barra de HP mostra quanto do `token_limit` já foi consumido pelo payload real que seria enviado (regras + mundo + corpus ativo, **sem** o input pendente do jogador):
+A barra de HP (no topo da aba **Índice** da gaveta) mostra quanto do `token_limit` já foi consumido pelo payload real que seria enviado (regras + mundo + sinopses dos volumes + corpus ativo, **sem** o input pendente do jogador):
 
 ```
 HP (%) = 100 × (limite − usados) / limite      (limitado a [0, 100], uma casa decimal)
@@ -87,7 +95,7 @@ HP (%) = 100 × (limite − usados) / limite      (limitado a [0, 100], uma casa
 | --- | --- | --- |
 | `green` | ≥ 50% | Indicador estável |
 | `yellow` | ≥ 20% e < 50% | Aviso sutil de saturação |
-| `red` | < 20% | O botão **Compactar Crônica** pulsa |
+| `red` | < 20% | O botão **Compactar Crônica** pulsa; também exibe alerta persistente na Doca quando o HP atinge o limite configurável `hp_alert_percent` (padrão `20%`, `0` desativa) |
 
 - **Limitação da API:** a Developer API do Gemini **rejeita `systemInstruction` em `countTokens`**; as regras são contadas como texto somado ao conteúdo (diferença de poucos tokens).
 - **Cache em memória** por hash (modelo + regras + conteúdo): reabrir uma sessão sem alterações não chama a API.
@@ -113,7 +121,7 @@ Páginas arquivadas **permanecem no banco**: saem do contexto da IA, do HP e da 
 
 [`src/export.ts`](../src/export.ts) gera `text/markdown` como anexo (`Content-Disposition` com `filename` ASCII e `filename*` UTF-8):
 
-- `GET /api/sessions/:id/export?scope=all|active|archived&include_context=` — `all` (padrão) é a crônica completa, `active` só o que está no Tome, `archived` só as páginas já em volumes (`409` se não houver; o nome ganha o sufixo "no Tome" ou "volumes"). Saída: `# Título`, metadados (data e "N páginas"), as páginas separadas por `---` e, com `include_context`, a seção `## Mundo e personagens` (que já carrega as sinopses) seguida de `## Narrativa`.
-- `GET /api/archives/:id/export?include_summary=` — um volume: `# Título — Volume N`, faixa de páginas, `## Sinopse` (padrão; `false` a omite) e as páginas.
+- `GET /api/sessions/:id/export?scope=all|active|archived&include_context=` — `all` (padrão) é a crônica completa, `active` só o que está no Tome, `archived` só as páginas já em volumes (`409` se não houver; o nome ganha o sufixo "no Tome" ou "volumes"). Saída: `# Título`, metadados (data e "N páginas"), as páginas separadas por `---` e, com `include_context`, as seções `## Mundo e personagens` e `## Crônica — Volumes` (com as sinopses) seguidas de `## Narrativa`.
+- `GET /api/archives/:id/export?format=md|epub&include_summary=` — um volume em Markdown (`# Título — Volume N — Nome do volume`, faixa de páginas, `## Sinopse` opcional e as páginas) ou em **EPUB 3** (`format=epub`, com capa temática, tags `series`/`series_part` e páginas como capítulos, sem sinopse).
 
 Os `player_instruction` **nunca** são exportados. Na UI, o download usa `fetch` + `Blob`.
