@@ -22,7 +22,7 @@ const instructionBody = {
   properties: {
     player_instruction: { type: 'string', minLength: 1, maxLength: 20000 },
     composed_parts: composedPartsSchema,
-    composed_shared_rules: { type: 'string', maxLength: 20000 },
+    composed_shared_context: { type: 'string', maxLength: 20000 },
   },
 };
 
@@ -36,7 +36,7 @@ export function registerNarrativeRoutes(app: FastifyInstance, ctx: AppContext): 
   // --- Decomposição de prompt longo em sub-prompts (Planejador) --------------------------------
   app.post<{
     Params: { id: string };
-    Body: { player_instruction: string; guidance?: string; before_page_id?: string };
+    Body: { player_instruction: string; guidance?: string; before_page_id?: string; target_parts?: number };
   }>(
     '/api/sessions/:id/narrative/decompose',
     {
@@ -50,6 +50,7 @@ export function registerNarrativeRoutes(app: FastifyInstance, ctx: AppContext): 
             player_instruction: { type: 'string', minLength: 1, maxLength: 20000 },
             guidance: { type: 'string', maxLength: 4000 },
             before_page_id: { type: 'string', minLength: 1 },
+            target_parts: { type: 'integer', minimum: 2, maximum: 10 },
           },
         },
       },
@@ -76,6 +77,7 @@ export function registerNarrativeRoutes(app: FastifyInstance, ctx: AppContext): 
         recentPages,
         playerInstruction: instruction,
         guidance: req.body.guidance,
+        targetParts: req.body.target_parts,
       });
 
       let raw = '';
@@ -93,7 +95,7 @@ export function registerNarrativeRoutes(app: FastifyInstance, ctx: AppContext): 
   // --- Próxima página -------------------------------------------------------------------
   app.post<{
     Params: { id: string };
-    Body: { player_instruction: string; composed_parts?: string[]; composed_shared_rules?: string };
+    Body: { player_instruction: string; composed_parts?: string[]; composed_shared_context?: string };
   }>(
     '/api/sessions/:id/narrative/next',
     { schema: { params: idParams, body: instructionBody } },
@@ -128,7 +130,7 @@ export function registerNarrativeRoutes(app: FastifyInstance, ctx: AppContext): 
             archives,
             precedingPages,
             parts: composedParts,
-            sharedRules: req.body.composed_shared_rules,
+            sharedContext: req.body.composed_shared_context,
             persist,
           });
           return;
@@ -182,7 +184,7 @@ export function registerNarrativeRoutes(app: FastifyInstance, ctx: AppContext): 
       player_instruction: string;
       confirm_truncate?: boolean;
       composed_parts?: string[];
-      composed_shared_rules?: string;
+      composed_shared_context?: string;
     };
   }>(
     '/api/narrative/pages/:id/regenerate',
@@ -197,7 +199,7 @@ export function registerNarrativeRoutes(app: FastifyInstance, ctx: AppContext): 
             player_instruction: { type: 'string', minLength: 1, maxLength: 20000 },
             confirm_truncate: { type: 'boolean' },
             composed_parts: composedPartsSchema,
-            composed_shared_rules: { type: 'string', maxLength: 20000 },
+            composed_shared_context: { type: 'string', maxLength: 20000 },
           },
         },
       },
@@ -256,7 +258,7 @@ export function registerNarrativeRoutes(app: FastifyInstance, ctx: AppContext): 
             archives,
             precedingPages,
             parts: composedParts,
-            sharedRules: req.body.composed_shared_rules,
+            sharedContext: req.body.composed_shared_context,
             persist,
           });
           return;

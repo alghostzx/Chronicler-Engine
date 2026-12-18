@@ -374,14 +374,14 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
               playerInstruction: instruction,
               beforePageId: b.id,
               laterCount,
-              onConfirm: ({ parts, sharedRules }) => {
+              onConfirm: ({ parts, sharedContext }) => {
                 void runTurn(
                   `/api/narrative/pages/${b.id}/regenerate`,
                   {
                     player_instruction: instruction,
                     confirm_truncate: laterCount > 0,
                     composed_parts: parts,
-                    ...(sharedRules ? { composed_shared_rules: sharedRules } : {}),
+                    ...(sharedContext ? { composed_shared_context: sharedContext } : {}),
                   },
                   b.id,
                 );
@@ -780,12 +780,12 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
     openDecomposeModal({
       sessionId,
       playerInstruction: text,
-      onConfirm: async ({ parts, sharedRules }) => {
+      onConfirm: async ({ parts, sharedContext }) => {
         narrativeInFlight = true;
         const ok = await runTurn(`/api/sessions/${sessionId}/narrative/next`, {
           player_instruction: text,
           composed_parts: parts,
-          ...(sharedRules ? { composed_shared_rules: sharedRules } : {}),
+          ...(sharedContext ? { composed_shared_context: sharedContext } : {}),
         });
         narrativeInFlight = false;
         if (ok) {

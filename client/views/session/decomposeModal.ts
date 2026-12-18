@@ -8,7 +8,7 @@ export interface DecomposedPart {
 }
 
 export interface DecomposePlan {
-  shared_rules: string;
+  shared_context: string;
   parts: DecomposedPart[];
 }
 
@@ -19,12 +19,16 @@ export interface DecomposeModalOptions {
   beforePageId?: string;
   /** Quantidade de páginas posteriores que serão descartadas em caso de regeneração intermediária. */
   laterCount?: number;
-  onConfirm: (result: { parts: string[]; sharedRules: string }) => void;
+  onConfirm: (result: { parts: string[]; sharedContext: string }) => void;
 }
 
+const TARGET_PART_OPTIONS = ['', '2', '3', '4', '5', '6', '7', '8', '9', '10'] as const;
+
 /**
- * Modal do Decompositor de Prompt: chama o Planejador, permite editar `shared_rules` e cada sub-prompt
- * (além de adicionar/remover partes ou clicar em "Re-fatiar") e confirma a narração em página composta.
+ * Modal do Decompositor de Prompt:
+ * 1) Tela inicial de configuração rápida (seletor "Auto / 2..10" + orientação opcional + botão "Decompor");
+ * 2) Revisão do plano retornado pelo Planejador: permite editar `shared_context` e cada sub-prompt,
+ *    adicionar/remover partes ou clicar em "Re-fatiar" com o mesmo seletor, e confirma a narração composta.
  */
 export function openDecomposeModal(opts: DecomposeModalOptions): void {
   const { sessionId, playerInstruction, beforePageId, laterCount = 0 } = opts;
@@ -33,15 +37,49 @@ export function openDecomposeModal(opts: DecomposeModalOptions): void {
 
   let closed = false;
   let busy = false;
-  let sharedRules = '';
+  let sharedContext = '';
   let parts: DecomposedPart[] = [];
   let guidanceText = '';
+  let targetPartsValue = ''; // '' = Auto, '2'..'10' = número fixo
 
   const originalClose = modal.close;
   modal.close = () => {
     closed = true;
     originalClose();
   };
+
+  function buildTargetPartsSelect(): HTMLSelectElement {
+    const sel = h(
+      'select',
+      {
+        class: 'input text-sm',
+        disabled: busy,
+        'aria-label': 'Número de partes',
+        'data-decompose-target-parts': 'true',
+      },
+      ...TARGET_PART_OPTIONS.map((val) =>
+        h(
+          'option',
+          { value: val, selected: val === targetPartsValue ? 'selected' : null },
+          val === '' ? 'Auto' : `${val} partes`,
+        ),
+      ),
+    ) as HTMLSelectElement;
+    sel.value = targetPartsValue;
+    sel.addEventListener('change', () => {
+      targetPartsValue = sel.value;
+    });
+    return sel;
+  }
+
+  function buildLaterWarning(): HTMLElement | null {
+    if (laterCount <= 0) return null;
+    return h(
+      'p',
+      { class: 'rounded border border-hp-low p-2 text-sm text-hp-low' },
+      `Atenção: re-gerar esta página descarta definitivamente ${laterCount === 1 ? 'a página seguinte' : `as ${countPages(laterCount)} seguintes`}. Nada é apagado se alguma parte falhar.`,
+    );
+  }
 
   function renderLoading(message: string): void {
     content.replaceChildren(
@@ -59,19 +97,79 @@ export function openDecomposeModal(opts: DecomposeModalOptions): void {
     );
   }
 
+  function renderSetup(): void {
+    const targetSelect = buildTargetPartsSelect();
+    const guidanceInput = h('input', {
+      type: 'text',
+      class: 'input w-full text-sm',
+      value: guidanceText,
+      disabled: busy,
+      placeholder: 'Orientação opcional para a divisão (ex.: separe por dia, junte as cenas iniciais)…',
+      'aria-label': 'Orientação para a divisão',
+    });
+    guidanceInput.addEventListener('input', () => {
+      guidanceText = guidanceInput.value;
+    });
+
+    const startBtn = h(
+      'button',
+      {
+        class: 'btn btn-primary',
+        type: 'button',
+        disabled: busy,
+        'data-decompose-start': 'true',
+        onClick: () => void runDecompose(guidanceText.trim() || undefined),
+      },
+      icon('layers', 15),
+      'Decompor',
+    );
+
+    mount(
+      content,
+      h(
+        'p',
+        { class: 'text-sm text-muted' },
+        'O Planejador dividirá seu esboço em sub-prompts focados para narrar em sequência (com cache ativo no lote) e consolidar tudo em uma única página.',
+      ),
+      buildLaterWarning(),
+      h(
+        'div',
+        { class: 'grid gap-3 sm:grid-cols-[auto_1fr]' },
+        h(
+          'label',
+          { class: 'block space-y-1 text-xs font-semibold uppercase tracking-wider text-muted' },
+          'Partes',
+          targetSelect,
+        ),
+        h(
+          'label',
+          { class: 'block space-y-1 text-xs font-semibold uppercase tracking-wider text-muted' },
+          'Orientação (opcional)',
+          guidanceInput,
+        ),
+      ),
+      h(
+        'div',
+        { class: 'flex flex-wrap justify-end gap-2 border-t border-line pt-3' },
+        h('button', { class: 'btn', type: 'button', disabled: busy, onClick: () => modal.close() }, 'Cancelar'),
+        startBtn,
+      ),
+    );
+  }
+
   function renderPlan(): void {
-    const rulesTa = autoGrow(
+    const contextTa = autoGrow(
       h('textarea', {
         class: 'input min-h-[4.5rem] w-full font-reading text-sm leading-5',
         rows: '2',
-        value: sharedRules,
+        value: sharedContext,
         disabled: busy,
-        placeholder: 'Regras fixas válidas para todas as partes (opcional)…',
-        'aria-label': 'Regras fixas da sequência',
+        placeholder: 'Contexto factual do esboço que se aplica a todas as partes (opcional)…',
+        'aria-label': 'Contexto compartilhado da sequência',
       }),
     );
-    rulesTa.addEventListener('input', () => {
-      sharedRules = rulesTa.value;
+    contextTa.addEventListener('input', () => {
+      sharedContext = contextTa.value;
     });
 
     const partsList = h(
@@ -145,6 +243,7 @@ export function openDecomposeModal(opts: DecomposeModalOptions): void {
           )
         : null;
 
+    const targetSelect = buildTargetPartsSelect();
     const guidanceInput = h('input', {
       type: 'text',
       class: 'input flex-1 text-sm',
@@ -187,7 +286,7 @@ export function openDecomposeModal(opts: DecomposeModalOptions): void {
             return;
           }
           modal.close();
-          opts.onConfirm({ parts: cleaned, sharedRules: sharedRules.trim() });
+          opts.onConfirm({ parts: cleaned, sharedContext: sharedContext.trim() });
         },
       },
       icon('layers', 15),
@@ -201,18 +300,12 @@ export function openDecomposeModal(opts: DecomposeModalOptions): void {
         { class: 'text-sm text-muted' },
         'Revise os sub-prompts abaixo. Cada parte será narrada em sequência (com cache ativo no lote) e consolidada em uma única página, preservando o seu prompt original.',
       ),
-      laterCount > 0
-        ? h(
-            'p',
-            { class: 'rounded border border-hp-low p-2 text-sm text-hp-low' },
-            `Atenção: re-gerar esta página descarta definitivamente ${laterCount === 1 ? 'a página seguinte' : `as ${countPages(laterCount)} seguintes`}. Nada é apagado se alguma parte falhar.`,
-          )
-        : null,
+      buildLaterWarning(),
       h(
         'label',
         { class: 'block space-y-1 text-xs font-semibold uppercase tracking-wider text-muted' },
-        'Regras fixas da sequência (enviadas em todas as partes)',
-        rulesTa,
+        'Contexto compartilhado (enviado em todas as partes)',
+        contextTa,
       ),
       h(
         'div',
@@ -221,7 +314,7 @@ export function openDecomposeModal(opts: DecomposeModalOptions): void {
         addPartBtn,
       ),
       partsList,
-      h('div', { class: 'flex flex-wrap items-center gap-2 pt-1' }, guidanceInput, refatiarBtn),
+      h('div', { class: 'flex flex-wrap items-center gap-2 pt-1' }, targetSelect, guidanceInput, refatiarBtn),
       h(
         'div',
         { class: 'flex flex-wrap justify-end gap-2 border-t border-line pt-3' },
@@ -234,15 +327,21 @@ export function openDecomposeModal(opts: DecomposeModalOptions): void {
   async function runDecompose(guidance?: string): Promise<void> {
     if (busy) return;
     busy = true;
-    renderLoading(guidance ? 'Re-fatiando o esboço conforme sua orientação…' : 'Analisando o esboço e separando em partes focadas…');
+    const targetParts = targetPartsValue ? Number(targetPartsValue) : undefined;
+    renderLoading(
+      parts.length >= 2
+        ? 'Re-fatiando o esboço conforme sua orientação…'
+        : 'Analisando o esboço e separando em partes focadas…',
+    );
     try {
       const res = await api<DecomposePlan>('POST', `/api/sessions/${sessionId}/narrative/decompose`, {
         player_instruction: playerInstruction,
         ...(guidance ? { guidance } : {}),
         ...(beforePageId ? { before_page_id: beforePageId } : {}),
+        ...(targetParts !== undefined ? { target_parts: targetParts } : {}),
       });
       if (closed) return;
-      sharedRules = res.shared_rules;
+      sharedContext = res.shared_context;
       parts = res.parts.map((p) => ({ title: p.title, prompt: p.prompt }));
       busy = false;
       renderPlan();
@@ -257,10 +356,10 @@ export function openDecomposeModal(opts: DecomposeModalOptions): void {
       if (parts.length >= 2) {
         renderPlan();
       } else {
-        modal.close();
+        renderSetup();
       }
     }
   }
 
-  void runDecompose();
+  renderSetup();
 }

@@ -1026,19 +1026,31 @@ describe('UI — sessão', () => {
     type(dockTa, longPrompt);
     expect(decomposeBtn.getAttribute('data-decompose-suggest')).toBe('true');
 
-    // Abre o modal de decomposição
+    // Abre o modal de decomposição (tela de configuração rápida com seletor Auto / 2..10)
+    click(decomposeBtn);
+    const targetSelect = await waitFor(
+      () => document.querySelector<HTMLSelectElement>('[data-decompose-target-parts]'),
+      'seletor de partes no modal de decomposição',
+    );
+    expect(targetSelect.value).toBe(''); // padrão Auto
+    targetSelect.value = '2';
+    targetSelect.dispatchEvent(new Event('change', { bubbles: true }));
+
     gateway.queue(
       JSON.stringify({
-        shared_rules: 'Vitórias em 1 golpe.',
+        shared_context: 'Vitórias em 1 golpe.',
         parts: [
           { title: 'Dia 1', prompt: 'Sub-prompt do dia 1.' },
           { title: 'Dia 2', prompt: 'Sub-prompt do dia 2.' },
         ],
       }),
     );
-    click(decomposeBtn);
-    const rulesTa = await waitFor(() => byLabel('Regras fixas da sequência') as HTMLTextAreaElement | null, 'modal de decomposição');
-    expect(rulesTa.value).toBe('Vitórias em 1 golpe.');
+    click(document.querySelector<HTMLButtonElement>('[data-decompose-start]')!);
+    const contextTa = await waitFor(
+      () => byLabel('Contexto compartilhado da sequência') as HTMLTextAreaElement | null,
+      'modal de revisão da decomposição',
+    );
+    expect(contextTa.value).toBe('Vitórias em 1 golpe.');
     const part1Ta = byLabel('Sub-prompt da Parte 1') as HTMLTextAreaElement;
     expect(part1Ta.value).toBe('Sub-prompt do dia 1.');
     type(part1Ta, 'Sub-prompt do dia 1 editado.');

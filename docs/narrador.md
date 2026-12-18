@@ -77,9 +77,9 @@ O texto gerado por cada prompt é uma **página** do Tome. O título do cartão 
 
 Para esboços muito longos com múltiplas cenas, o autor pode usar o botão **Decompor** na Doca (com destaque sutil a partir de 1.500 caracteres) ou no modal *Prompt de Origem*:
 
-1. `POST /api/sessions/:id/narrative/decompose` envia até 5 páginas recentes como prosa contínua + o esboço longo (`disableCache: true`) e retorna `{ shared_rules, parts: [{ title, prompt }] }`.
-2. O modal permite revisar/editar `shared_rules`, cada sub-prompt, adicionar/remover partes ou clicar em **Re-fatiar** com uma orientação opcional.
-3. Ao confirmar, `narrative/next` (ou `regenerate`) recebe `composed_parts` e `composed_shared_rules` e executa `TurnRunner.runComposed`: cada parte roda em sequência no mesmo stream SSE (`Narrando parte X de N…`), passando a prosa já gerada no corpus, com **prompt cache ativo automaticamente no lote** (`disableCache: false` → 95% de desconto nas partes 2..N), suprimindo `dialogue_trigger` antes da última parte e gravando **1 única página** atômica com o prompt original completo (se qualquer parte falhar, nada é gravado).
+1. Ao abrir o modal, o autor escolhe a quantidade de partes (**Auto** ou **2 a 10**, opcional) e uma orientação inicial (opcional) antes de clicar em **Decompor**. `POST /api/sessions/:id/narrative/decompose` envia até 5 páginas recentes como prosa contínua + o esboço longo (`disableCache: true`) e retorna `{ shared_context, parts: [{ title, prompt }] }` (onde `shared_context` contém apenas fatos/condições recorrentes extraídos do esboço, sem regras de estilo).
+2. O modal permite revisar/editar `shared_context`, cada sub-prompt, adicionar/remover partes ou clicar em **Re-fatiar** com o mesmo seletor `Auto / 2..10` e orientação opcional.
+3. Ao confirmar, `narrative/next` (ou `regenerate`) recebe `composed_parts` e `composed_shared_context` e executa `TurnRunner.runComposed`: cada parte roda em sequência no mesmo stream SSE (`Narrando parte X de N…`), posicionando `# CONTEXTO COMPARTILHADO DESTA PÁGINA COMPOSTA` **antes** de `# PARTES JÁ NARRADAS DESTA PÁGINA COMPOSTA` para manter o prefixo idêntico e maximizar o **prompt cache ativo automaticamente no lote** (`disableCache: false` → 95% de desconto nas partes 2..N), proibindo Modo Diálogo nas partes intermediárias e gravando **1 única página** atômica com o prompt original completo (se qualquer parte falhar, nada é gravado).
 
 ## HP do Narrador
 
