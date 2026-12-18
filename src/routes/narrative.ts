@@ -1,16 +1,29 @@
 import type { FastifyInstance } from 'fastify';
 import { buildNarratorRequest } from '../ai/contextBuilder.js';
 import { parseDialoguePage } from '../ai/dialogueProse.js';
+import { buildDecomposeRequest, parseDecomposeResponse } from '../ai/promptDecomposer.js';
 import { HttpError, type AppContext } from '../context.js';
 import type { Session } from '../db/types.js';
 import { assertNoActiveDialogue, assertNotArchived, assertNotBusy, idParams, requirePage, requireSession } from './common.js';
 import { publicDialogue } from './dialogue.js';
+import { friendlyError } from './turnRunner.js';
+
+const composedPartsSchema = {
+  type: 'array',
+  minItems: 2,
+  maxItems: 12,
+  items: { type: 'string', minLength: 1, maxLength: 20000 },
+};
 
 const instructionBody = {
   type: 'object',
   required: ['player_instruction'],
   additionalProperties: false,
-  properties: { player_instruction: { type: 'string', minLength: 1, maxLength: 20000 } },
+  properties: {
+    player_instruction: { type: 'string', minLength: 1, maxLength: 20000 },
+    composed_parts: composedPartsSchema,
+    composed_shared_rules: { type: 'string', maxLength: 20000 },
+  },
 };
 
 export function registerNarrativeRoutes(app: FastifyInstance, ctx: AppContext): void {
@@ -20,8 +33,68 @@ export function registerNarrativeRoutes(app: FastifyInstance, ctx: AppContext): 
   const getPage = (id: string) => requirePage(repos, id);
   const checkNoActiveDialogue = (sessionId: string) => assertNoActiveDialogue(repos, sessionId);
 
+  // --- Decomposição de prompt longo em sub-prompts (Planejador) --------------------------------
+  app.post<{
+    Params: { id: string };
+    Body: { player_instruction: string; guidance?: string; before_page_id?: string };
+  }>(
+    '/api/sessions/:id/narrative/decompose',
+    {
+      schema: {
+        params: idParams,
+        body: {
+          type: 'object',
+          required: ['player_instruction'],
+          additionalProperties: false,
+          properties: {
+            player_instruction: { type: 'string', minLength: 1, maxLength: 20000 },
+            guidance: { type: 'string', maxLength: 4000 },
+            before_page_id: { type: 'string', minLength: 1 },
+          },
+        },
+      },
+    },
+    async (req) => {
+      const session = getSession(req.params.id);
+      const instruction = req.body.player_instruction.trim();
+      if (instruction.length === 0) {
+        throw new HttpError(400, 'Informe o esboço do jogador para decompor.');
+      }
+      let recentPages = repos.pages.listActive(session.id);
+      if (req.body.before_page_id) {
+        const target = requirePage(repos, req.body.before_page_id);
+        if (target.session_id !== session.id) {
+          throw new HttpError(404, 'Página não encontrada nesta sessão.');
+        }
+        recentPages = recentPages.filter((p) => p.order_index < target.order_index);
+      }
+
+      const gateway = ctx.gatewayProvider();
+      const model = await ctx.models.resolve(session);
+      const generateReq = buildDecomposeRequest({
+        model,
+        recentPages,
+        playerInstruction: instruction,
+        guidance: req.body.guidance,
+      });
+
+      let raw = '';
+      try {
+        for await (const fragment of gateway.streamGenerate(generateReq)) raw += fragment;
+        return parseDecomposeResponse(raw);
+      } catch (err) {
+        if (err instanceof HttpError) throw err;
+        req.log.error({ err }, 'Falha ao decompor prompt longo');
+        throw new HttpError(502, friendlyError(err).replace('narrativa', 'decomposição do prompt'));
+      }
+    },
+  );
+
   // --- Próxima página -------------------------------------------------------------------
-  app.post<{ Params: { id: string }; Body: { player_instruction: string } }>(
+  app.post<{
+    Params: { id: string };
+    Body: { player_instruction: string; composed_parts?: string[]; composed_shared_rules?: string };
+  }>(
     '/api/sessions/:id/narrative/next',
     { schema: { params: idParams, body: instructionBody } },
     async (req, reply) => {
@@ -29,29 +102,48 @@ export function registerNarrativeRoutes(app: FastifyInstance, ctx: AppContext): 
       checkNoActiveDialogue(session.id);
       await turns.withClaim(session.id, async () => {
         const instruction = req.body.player_instruction;
+        const composedParts = req.body.composed_parts?.map((p) => p.trim()).filter((p) => p.length > 0);
+        if (req.body.composed_parts && (!composedParts || composedParts.length < 2)) {
+          throw new HttpError(400, 'Informe ao menos 2 partes não vazias para a página composta.');
+        }
 
         const precedingPages = repos.pages.listActive(session.id);
+        const archives = repos.archives.list(session.id);
+        const persist = (result: Parameters<Parameters<typeof turns.run>[2]['persist']>[0], model: string) =>
+          repos.transaction(() => {
+            const page = repos.pages.append(session.id, {
+              player_instruction: instruction,
+              generated_text: result.narrative_text,
+              model_identifier: model,
+            });
+            const dialogue = turns.maybeCreateDialogue(session.id, result);
+            repos.sessions.setDraftPrompt(session.id, '');
+            repos.sessions.touch(session.id);
+            return { page, discarded: 0, dialogue };
+          });
+
+        if (composedParts) {
+          await turns.runComposed(req, reply, {
+            session,
+            archives,
+            precedingPages,
+            parts: composedParts,
+            sharedRules: req.body.composed_shared_rules,
+            persist,
+          });
+          return;
+        }
+
         await turns.run(req, reply, {
           session,
           precedingPages,
           request: buildNarratorRequest({
             session,
-            archives: repos.archives.list(session.id),
+            archives,
             precedingPages,
             playerInstruction: instruction,
           }),
-          persist: (result, model) =>
-            repos.transaction(() => {
-              const page = repos.pages.append(session.id, {
-                player_instruction: instruction,
-                generated_text: result.narrative_text,
-                model_identifier: model,
-              });
-              const dialogue = turns.maybeCreateDialogue(session.id, result);
-              repos.sessions.setDraftPrompt(session.id, '');
-              repos.sessions.touch(session.id);
-              return { page, discarded: 0, dialogue };
-            }),
+          persist,
         });
       });
     },
@@ -86,7 +178,12 @@ export function registerNarrativeRoutes(app: FastifyInstance, ctx: AppContext): 
   // --- Regeneração com truncamento (docs/narrador.md#regeneração-com-truncamento) ------------------------------------------------
   app.post<{
     Params: { id: string };
-    Body: { player_instruction: string; confirm_truncate?: boolean };
+    Body: {
+      player_instruction: string;
+      confirm_truncate?: boolean;
+      composed_parts?: string[];
+      composed_shared_rules?: string;
+    };
   }>(
     '/api/narrative/pages/:id/regenerate',
     {
@@ -99,6 +196,8 @@ export function registerNarrativeRoutes(app: FastifyInstance, ctx: AppContext): 
           properties: {
             player_instruction: { type: 'string', minLength: 1, maxLength: 20000 },
             confirm_truncate: { type: 'boolean' },
+            composed_parts: composedPartsSchema,
+            composed_shared_rules: { type: 'string', maxLength: 20000 },
           },
         },
       },
@@ -124,7 +223,44 @@ export function registerNarrativeRoutes(app: FastifyInstance, ctx: AppContext): 
       }
       await turns.withClaim(session.id, async () => {
         const instruction = req.body.player_instruction;
+        const composedParts = req.body.composed_parts?.map((p) => p.trim()).filter((p) => p.length > 0);
+        if (req.body.composed_parts && (!composedParts || composedParts.length < 2)) {
+          throw new HttpError(400, 'Informe ao menos 2 partes não vazias para a página composta.');
+        }
+
         const precedingPages = active.filter((b) => b.order_index < page.order_index);
+        const archives = repos.archives.list(session.id);
+        const persist = (result: Parameters<Parameters<typeof turns.run>[2]['persist']>[0], model: string) => {
+          const outcome = repos.transaction(() => {
+            const discarded = repos.pages.deleteAfter(session.id, page.order_index);
+            const updated = repos.pages.replaceGeneration(page.id, {
+              player_instruction: instruction,
+              generated_text: result.narrative_text,
+              model_identifier: model,
+            })!;
+            // Páginas posteriores caem por CASCADE; esta continua (mesmo id), então o áudio
+            // dela é apagado explicitamente.
+            repos.audio.delete(page.id);
+            const dialogue = turns.maybeCreateDialogue(session.id, result);
+            repos.sessions.touch(session.id);
+            return { page: updated, discarded, dialogue };
+          });
+          audio.cancelMany([page.id, ...following.map((p) => p.id)]);
+          repos.audio.reclaim();
+          return outcome;
+        };
+
+        if (composedParts) {
+          await turns.runComposed(req, reply, {
+            session,
+            archives,
+            precedingPages,
+            parts: composedParts,
+            sharedRules: req.body.composed_shared_rules,
+            persist,
+          });
+          return;
+        }
 
         await turns.run(req, reply, {
           session,
@@ -132,31 +268,13 @@ export function registerNarrativeRoutes(app: FastifyInstance, ctx: AppContext): 
           // O corpus de regeneração contém apenas as páginas ativas ANTERIORES a K.
           request: buildNarratorRequest({
             session,
-            archives: repos.archives.list(session.id),
+            archives,
             precedingPages,
             playerInstruction: instruction,
           }),
           // Só chega aqui depois de a IA responder com sucesso: o DELETE e o UPDATE ocorrem
           // numa única transação, então uma falha de geração nunca apaga dados (docs/narrador.md#regeneração-com-truncamento).
-          persist: (result, model) => {
-            const outcome = repos.transaction(() => {
-              const discarded = repos.pages.deleteAfter(session.id, page.order_index);
-              const updated = repos.pages.replaceGeneration(page.id, {
-                player_instruction: instruction,
-                generated_text: result.narrative_text,
-                model_identifier: model,
-              })!;
-              // Páginas posteriores caem por CASCADE; esta continua (mesmo id), então o áudio
-              // dela é apagado explicitamente.
-              repos.audio.delete(page.id);
-              const dialogue = turns.maybeCreateDialogue(session.id, result);
-              repos.sessions.touch(session.id);
-              return { page: updated, discarded, dialogue };
-            });
-            audio.cancelMany([page.id, ...following.map((p) => p.id)]);
-            repos.audio.reclaim();
-            return outcome;
-          },
+          persist,
         });
       });
     },

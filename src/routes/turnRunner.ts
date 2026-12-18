@@ -1,10 +1,11 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import type { NarratorRequestParts } from '../ai/contextBuilder.js';
+import { buildNarratorRequest, type ArchiveSummaryRef, type NarratorRequestParts } from '../ai/contextBuilder.js';
 import { NpcResponseError } from '../ai/dialogue.js';
 import { GenerationError } from '../ai/gateway.js';
 import { streamNarratorTurn } from '../ai/narrator.js';
 import { NarratorResponseError, type NarratorResult } from '../ai/narratorSchema.js';
 import { buildDialoguePageRequest, checkDialogueFidelity, MAX_NARRATION_ATTEMPTS } from '../ai/dialogueProse.js';
+import { buildComposedPartInstruction, DecomposeResponseError } from '../ai/promptDecomposer.js';
 import { HttpError, type AppContext } from '../context.js';
 import type { DialogueSession, Page, Session } from '../db/types.js';
 import { openSse } from './sse.js';
@@ -20,7 +21,12 @@ export interface PersistOutcome {
 }
 
 export function friendlyError(err: unknown): string {
-  if (err instanceof GenerationError || err instanceof NarratorResponseError || err instanceof NpcResponseError) {
+  if (
+    err instanceof GenerationError ||
+    err instanceof NarratorResponseError ||
+    err instanceof NpcResponseError ||
+    err instanceof DecomposeResponseError
+  ) {
     return err.message;
   }
   const message = err instanceof Error ? err.message : String(err);
@@ -137,6 +143,129 @@ export class TurnRunner {
     } catch (err) {
       if (!sse.signal.aborted) {
         req.log.error({ err }, 'Falha na geração do turno narrativo');
+        sse.send('error', { message: friendlyError(err) });
+      }
+    } finally {
+      sse.end();
+    }
+  }
+
+  /**
+   * Executa uma geração composta (N sub-prompts em sequência que se consolidam em 1 única página) via SSE.
+   * Ativa o prompt cache automaticamente durante o lote (`disableCache: false`) para que as partes 2..N
+   * aproveitem o desconto de leitura (0.05x) do Gemini 4. Atômico: qualquer falha descarta tudo sem gravar.
+   */
+  async runComposed(
+    req: FastifyRequest,
+    reply: FastifyReply,
+    opts: {
+      session: Session;
+      archives: ArchiveSummaryRef[];
+      precedingPages: Pick<Page, 'generated_text' | 'order_index'>[];
+      parts: string[];
+      sharedRules?: string;
+      persist: (result: NarratorResult, model: string) => PersistOutcome;
+    },
+  ): Promise<void> {
+    const { session, parts } = opts;
+    const gateway = this.ctx.gatewayProvider();
+    const model = await this.ctx.models.resolve(session);
+
+    const sse = openSse(req, reply);
+    try {
+      sse.send('start', { model });
+
+      const baseOrder = opts.precedingPages.reduce((m, p) => Math.max(m, p.order_index), 0);
+      const generatedChunks: string[] = [];
+      let lastTrigger: NarratorResult['dialogue_trigger'] = { activate: false };
+
+      for (let i = 0; i < parts.length; i++) {
+        const partNumber = i + 1;
+        sse.send('status', {
+          phase: 'composed_part',
+          index: partNumber,
+          total: parts.length,
+          message: `Narrando parte ${partNumber} de ${parts.length}…`,
+        });
+
+        const syntheticPreceding: Pick<Page, 'generated_text' | 'order_index'>[] = [
+          ...opts.precedingPages,
+          ...generatedChunks.map((text, idx) => ({
+            order_index: baseOrder + idx + 1,
+            generated_text: text,
+          })),
+        ];
+
+        const partInstruction = buildComposedPartInstruction({
+          partPrompt: parts[i]!,
+          sharedRules: opts.sharedRules,
+          partIndex: partNumber,
+          totalParts: parts.length,
+        });
+
+        const request = buildNarratorRequest({
+          session,
+          archives: opts.archives,
+          precedingPages: syntheticPreceding,
+          playerInstruction: partInstruction,
+        });
+
+        let partResult: NarratorResult | undefined;
+        let sentSeparator = false;
+        // Cache ligado durante o lote: Parte 1 grava o prefixo (1.25x) e Partes 2..N leem a 0.05x.
+        for await (const ev of streamNarratorTurn(gateway, {
+          model,
+          request,
+          signal: sse.signal,
+          disableCache: false,
+        })) {
+          if (ev.type === 'chunk') {
+            if (i > 0 && !sentSeparator) {
+              sentSeparator = true;
+              sse.send('chunk', { text: '\n\n' });
+            }
+            sse.send('chunk', { text: ev.text });
+          } else {
+            partResult = ev.result;
+          }
+        }
+        if (sse.signal.aborted || !partResult) return;
+
+        generatedChunks.push(partResult.narrative_text.trim());
+        if (partNumber === parts.length) {
+          lastTrigger = partResult.dialogue_trigger;
+        }
+      }
+
+      const combinedText = generatedChunks.filter((t) => t.length > 0).join('\n\n');
+      const finalResult: NarratorResult = {
+        narrative_text: combinedText,
+        dialogue_trigger: lastTrigger,
+      };
+
+      const trigger = finalResult.dialogue_trigger;
+      if (trigger.activate && trigger.npc_names && trigger.npc_names.length > 0) {
+        const defaultPrompt = trigger.dynamic_system_prompt ?? '';
+        trigger.participants = trigger.npc_names.map((npcName) => ({
+          npc_name: npcName,
+          dynamic_system_prompt: defaultPrompt,
+        }));
+        trigger.dynamic_system_prompt = defaultPrompt;
+      }
+
+      const outcome = opts.persist(finalResult, model);
+      this.ctx.audio.autoStart(session, outcome.page);
+      sse.send('page', { page: this.ctx.audio.decorate([outcome.page])[0], discarded: outcome.discarded });
+      if (outcome.dialogue) {
+        sse.send('dialogue_trigger', {
+          dialogue_id: outcome.dialogue.id,
+          npc_name: outcome.dialogue.npc_name,
+        });
+      }
+      sse.send('done', {});
+    } catch (err) {
+      if (!sse.signal.aborted) {
+        req.log.error({ err }, 'Falha na geração da página composta');
         sse.send('error', { message: friendlyError(err) });
       }
     } finally {

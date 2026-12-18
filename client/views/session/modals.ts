@@ -60,6 +60,7 @@ export function openRegenerateModal(
   page: Page,
   later: number,
   onConfirm: (instruction: string, confirmTruncate: boolean) => void,
+  onDecompose?: (instruction: string) => void,
 ): void {
   const ta = autoGrow(
     h('textarea', {
@@ -80,6 +81,19 @@ export function openRegenerateModal(
     icon('refresh', 15),
     later > 0 ? `Re-gerar (-${countPages(later)})` : 'Re-gerar',
   );
+  const decomposeBtn = onDecompose
+    ? h(
+        'button',
+        {
+          class: 'btn tip tip-up tip-end h-10 sm:h-9 px-3 py-0 text-xs sm:text-sm',
+          type: 'button',
+          'aria-label': 'Decompor prompt em partes',
+          'data-tip': 'Dividir este prompt em partes (página composta)',
+        },
+        icon('layers', 15),
+        'Decompor',
+      )
+    : null;
   const modal = openModal(
     'Prompt de Origem',
     h(
@@ -111,11 +125,20 @@ export function openRegenerateModal(
             },
             icon('close', 16),
           ),
-          go,
+          h('div', { class: 'flex items-center gap-2' }, decomposeBtn, go),
         ),
       ),
     ),
   );
+  decomposeBtn?.addEventListener('click', () => {
+    const instruction = ta.value.trim();
+    if (instruction === '') {
+      toast('Informe a instrução do jogador.', 'error');
+      return;
+    }
+    modal.close();
+    onDecompose?.(instruction);
+  });
   go.addEventListener('click', () => {
     const instruction = ta.value.trim();
     if (instruction === '') {

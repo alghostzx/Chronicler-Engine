@@ -38,9 +38,10 @@ Eventos SSE e o ciclo de geração: [Arquitetura](arquitetura.md#ciclo-de-uma-ge
 
 | Rota | Descrição |
 | --- | --- |
-| `POST /api/sessions/:id/narrative/next` | `{ player_instruction }`: gera a próxima página por SSE (`start`, `chunk`, `status`, `page`, `dialogue_trigger`, `error`, `done`) |
+| `POST /api/sessions/:id/narrative/decompose` | `{ player_instruction, guidance?, before_page_id? }` → `{ shared_rules, parts: [{ title, prompt }] }`: decompõe um esboço longo em regras fixas compartilhadas + sub-prompts focados (`disableCache: true`, usando até 5 páginas recentes como prosa contínua) |
+| `POST /api/sessions/:id/narrative/next` | `{ player_instruction, composed_parts?, composed_shared_rules? }`: gera a próxima página por SSE (`start`, `chunk`, `status`, `page`, `dialogue_trigger`, `error`, `done`); com `composed_parts` (2–12), executa em sequência com cache ativo no lote e consolida em 1 página atômica |
 | `PUT /api/narrative/pages/:id` | `{ generated_text }`: edição direta (máximo 20.000 caracteres); preserva as seguintes; descarta o MP3 da página (preservando trechos em cache para sintetizar só as mudanças) |
-| `POST /api/narrative/pages/:id/regenerate` | `{ player_instruction, confirm_truncate? }` (SSE): refaz a página; `409 truncation_required` com `pages_to_discard` se houver seguintes e faltar a confirmação |
+| `POST /api/narrative/pages/:id/regenerate` | `{ player_instruction, confirm_truncate?, composed_parts?, composed_shared_rules? }` (SSE): refaz a página (normal ou composta); `409 truncation_required` com `pages_to_discard` se houver seguintes e faltar a confirmação |
 | `POST /api/narrative/pages/:id/branch` | `{ confirm_truncate? }`: descarta as seguintes (sem gerar); `{ discarded, last_page_id }` |
 
 ## Diálogo
