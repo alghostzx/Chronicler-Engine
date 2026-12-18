@@ -7,6 +7,9 @@ import type { DialogueState, Ghost } from './types';
 const DRAFT_BOX_BASE =
   'tip tip-up tip-start inline-flex h-10 w-10 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-lg border border-line bg-panel p-0 cursor-default focus-visible:border-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent';
 
+/** A partir deste comprimento de prompt, o botão de decompor ganha destaque sutil sugerindo dividir. */
+export const DECOMPOSE_SUGGEST_CHARS = 1500;
+
 function draftDotSvg(kind: DraftStatus): SVGSVGElement {
   const ns = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(ns, 'svg');
@@ -120,6 +123,7 @@ export interface DockRenderProps {
   draftWidget: DraftStatusWidget;
   onInput: (value: string) => void;
   onSubmit: () => void;
+  onDecompose: () => void;
   onConcludeDialogue: () => void;
   onCancelDialogue: () => void;
   onPassTurn: () => void;
@@ -273,6 +277,33 @@ export function renderDockView(props: DockRenderProps): HTMLTextAreaElement {
       );
     }
     const sendLabel = preparingDialogue ? 'Preparando diálogo…' : busy ? 'Narrando…' : 'Enviar';
+    const decomposeBtn = h(
+      'button',
+      {
+        class: 'btn tip tip-up tip-end h-10 w-10 sm:h-9 sm:w-9 p-0',
+        type: 'button',
+        'aria-label': 'Decompor prompt em partes',
+        onClick: props.onDecompose,
+      },
+      icon('layers', 16),
+    );
+    const syncDecomposeBtn = (val: string): void => {
+      const len = val.trim().length;
+      const suggest = len >= DECOMPOSE_SUGGEST_CHARS;
+      decomposeBtn.disabled = busy || len === 0;
+      decomposeBtn.classList.toggle('border-accent', suggest);
+      decomposeBtn.classList.toggle('text-accent', suggest);
+      if (suggest) {
+        decomposeBtn.setAttribute('data-decompose-suggest', 'true');
+        decomposeBtn.setAttribute('data-tip', 'Prompt longo: decompor em partes (página composta)');
+      } else {
+        decomposeBtn.removeAttribute('data-decompose-suggest');
+        decomposeBtn.setAttribute('data-tip', 'Decompor prompt em partes (página composta)');
+      }
+    };
+    syncDecomposeBtn(props.narrativeInFlight ? '' : props.draftValue);
+    ta.addEventListener('input', () => syncDecomposeBtn(ta.value));
+
     const sendBtn = h(
       'button',
       {
@@ -293,6 +324,7 @@ export function renderDockView(props: DockRenderProps): HTMLTextAreaElement {
         'div',
         { class: 'flex items-center gap-2' },
         h('span', { class: 'hidden text-xs text-muted sm:inline' }, 'Ctrl+Enter'),
+        decomposeBtn,
         sendBtn,
       ),
     );

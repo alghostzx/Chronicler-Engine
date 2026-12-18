@@ -35,6 +35,7 @@ import { captureSendOrigin, launchSendSpark, type SendOrigin } from '../sendAnim
 import { pageCard, pageHeader } from '../pageCard';
 import { openCompaction } from './compaction';
 import { createDrawer } from './drawer';
+import { openDecomposeModal } from './session/decomposeModal';
 import { renderDialogueCard } from './session/dialogueCard';
 import { createDraftStatusWidget, renderDockView } from './session/dock';
 import { openExportModal, openRegenerateModal } from './session/modals';
@@ -361,9 +362,33 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
         renderTome(false);
       },
       onEditPrompt: () =>
-        openRegenerateModal(b, laterCount, (instruction, confirmTruncate) => {
-          void runTurn(`/api/narrative/pages/${b.id}/regenerate`, { player_instruction: instruction, confirm_truncate: confirmTruncate }, b.id);
-        }),
+        openRegenerateModal(
+          b,
+          laterCount,
+          (instruction, confirmTruncate) => {
+            void runTurn(`/api/narrative/pages/${b.id}/regenerate`, { player_instruction: instruction, confirm_truncate: confirmTruncate }, b.id);
+          },
+          (instruction) => {
+            openDecomposeModal({
+              sessionId,
+              playerInstruction: instruction,
+              beforePageId: b.id,
+              laterCount,
+              onConfirm: ({ parts, sharedRules }) => {
+                void runTurn(
+                  `/api/narrative/pages/${b.id}/regenerate`,
+                  {
+                    player_instruction: instruction,
+                    confirm_truncate: laterCount > 0,
+                    composed_parts: parts,
+                    ...(sharedRules ? { composed_shared_rules: sharedRules } : {}),
+                  },
+                  b.id,
+                );
+              },
+            });
+          },
+        ),
       onRedoDialogue: () => void redoDialogue(b, laterCount),
       onNarrateDialogue: () => void narrateDialogue(b),
       replacing: dlg?.dialogue.redo_page_id === b.id,
@@ -642,6 +667,7 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
         else draftSync.onChange(val);
       },
       onSubmit: () => void submit(),
+      onDecompose: () => openDecomposeFromDock(),
       onConcludeDialogue: () => void concludeDialogue(),
       onCancelDialogue: () => void cancelDialogue(),
       onPassTurn: () => void passDialogueTurn(),
@@ -745,6 +771,31 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
     renderDock();
     if (gotPage) void refreshTokens(); // evento: página gerada/regenerada
     return gotPage;
+  }
+
+  function openDecomposeFromDock(): void {
+    if (busy || dlg) return;
+    const text = draftSync.value.trim();
+    if (text === '') return;
+    openDecomposeModal({
+      sessionId,
+      playerInstruction: text,
+      onConfirm: async ({ parts, sharedRules }) => {
+        narrativeInFlight = true;
+        const ok = await runTurn(`/api/sessions/${sessionId}/narrative/next`, {
+          player_instruction: text,
+          composed_parts: parts,
+          ...(sharedRules ? { composed_shared_rules: sharedRules } : {}),
+        });
+        narrativeInFlight = false;
+        if (ok) {
+          draftSync.clearConfirmed();
+        } else {
+          restorePulse = true;
+        }
+        if (!disposed) renderDock();
+      },
+    });
   }
 
   async function submit(): Promise<void> {

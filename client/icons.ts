@@ -215,6 +215,12 @@ const ICONS = {
   sparkles: [
     ['path', { d: 'M12 3 9.5 9.5 3 12l6.5 2.5L12 21l2.5-6.5L21 12l-6.5-2.5Z' }],
   ],
+  /** Decompor prompt longo em partes (camadas). */
+  layers: [
+    ['path', { d: 'M12 2 2 7l10 5 10-5-10-5Z' }],
+    ['polyline', { points: '2 17 12 22 22 17' }],
+    ['polyline', { points: '2 12 12 17 22 12' }],
+  ],
 } satisfies Record<string, Shape[]>;
 
 export type IconName = keyof typeof ICONS;
