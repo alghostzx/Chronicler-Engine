@@ -51,12 +51,12 @@ O antigo *design document* (um arquivo único com especificação + diário de d
 
 Tudo abaixo está **implementado e testado** (suíte Vitest; `check:*` em Chromium, alguns também em Firefox):
 
-- **Núcleo narrativo:** payload isolado (só prosa), saída JSON estruturada com `propertyOrdering`, SSE com parse incremental, edição direta, regeneração com truncamento atômico, ramificar, trava de concorrência por sessão.
-- **HP e compactação:** `countTokens` real com cache por hash; seleção explícita de até qual página compactar (pré-selecionada na sugestão de 75/25 por peso) e minuta de sinopse sob demanda revisável; volumes (`chronicle_archives`); páginas arquivadas legíveis e exportáveis.
-- **Modo Diálogo:** suporte a múltiplos NPCs na mesma roda (`dialogue_participants`) em turnos sequenciais com persistência e transmissão SSE **turno a turno** (`player_turn`, `status`, `npc_turn`, `done`, `error`), ponto de retomada persistido no banco (`pending_participant_id`, botão *Tentar novamente* para o NPC que falhou), opção de pular (`pass_turn`) e botão *Passar a vez* para o jogador; etapa inicial de Direção Autoral antes de gerar cérebros, visualização e edição autoral em tempo real do "cérebro" (`dynamic_system_prompt`) de cada participante, além de adição/remoção de NPCs e geração de cérebro com IA; ações físicas intercaladas `{...}`; conclusão **narrada** (prosa com falas literais, verificação de fidelidade, até 3 tentativas, *fallback* para transcrição crua); *Narrar diálogo* (reprocessar crua sem tocar nas seguintes); *Refazer* não destrutivo.
-- **Voz:** Gemini TTS pela Interactions API; MP3 48 kbps no SQLite; trechos de 1500 caracteres sintetizados em paralelo por página; geração automática (uma opção só, global/por crônica, para prosa e diálogo); **reprodução contínua** com modal de faltantes, geração em segundo plano; o **player mora numa barra fixa** (a página só mostra o status da geração e o menu *Opções do áudio*).
-- **Interface:** tela inicial (logo Srcery), Opções, Tome em cartões de página, gaveta de contexto, leitor de volume, 5 temas × claro/escuro (incluindo *Aventura — Guilda*), app shell no celular, PWA instalável (sem service worker).
-- **Entrega:** imagem multi-stage (Node 22 Alpine), Docker e Podman rootless validados, encerramento gracioso, migrações automáticas com backup (v3→v4→v5→v6→v7→v8→v9).
+- **Núcleo narrativo:** payload isolado (só prosa), saída JSON estruturada com `propertyOrdering`, SSE com parse incremental, edição direta, regeneração com truncamento atômico, ramificar, trava de concorrência por sessão, autosave de rascunho sincronizado (`sessions.draft_prompt`), decompositor de prompts longos em página composta (`POST /api/sessions/:id/narrative/decompose` + `TurnRunner.runComposed` com cache automático no lote) e política de prompt caching para Gemini 4 (`narrator_cache` global).
+- **HP e compactação:** `countTokens` real com cache por hash; alerta configurável de HP baixo (`hp_alert_percent`); seleção explícita de até qual página compactar (pré-selecionada na sugestão de 75/25 por peso) e minuta de sinopse sob demanda revisável/refinável; volumes (`chronicle_archives`) com título opcional (`title`) e edição posterior (`PUT /api/archives/:id`), injetados dinamicamente no contexto sem poluir `world_context`; páginas arquivadas legíveis e exportáveis em Markdown e EPUB 3 (com capa temática e tags `series`/`series_part`).
+- **Modo Diálogo:** suporte a múltiplos NPCs na mesma roda (`dialogue_participants`) em turnos sequenciais com persistência e transmissão SSE **turno a turno** (`player_turn`, `status`, `npc_turn`, `done`, `error`), ponto de retomada persistido no banco (`pending_participant_id`, botão *Tentar novamente* para o NPC que falhou), opção de pular (`pass_turn`) e botão *Passar a vez* para o jogador; etapa inicial de Direção Autoral antes de gerar cérebros, visualização e edição autoral em tempo real do "cérebro" (`dynamic_system_prompt`) de cada participante, além de adição/remoção de NPCs e geração/edição de cérebro com IA; ações físicas intercaladas `{...}`; conclusão **narrada** (prosa com falas literais, reordenação de conversas paralelas em multi-NPC, verificação de fidelidade independente de ordem, até 3 tentativas, *fallback* para transcrição crua); *Narrar diálogo* (reprocessar crua sem tocar nas seguintes); *Refazer* não destrutivo.
+- **Voz:** Gemini TTS pela Interactions API (`@google/genai` 3.9.0 com tipagem nativa); MP3 48 kbps no SQLite; trechos de 1500 caracteres sintetizados em paralelo por página com cache incremental (`page_audio_chunks`); geração automática (uma opção só, global/por crônica, para prosa e diálogo); **reprodução contínua** com modal de faltantes, geração em segundo plano; o **player mora numa barra fixa**; opção global `tts_enabled` para ocultar/desativar toda a UI de áudio.
+- **Interface:** tela inicial (logo Srcery), Opções, Tome em cartões de página, Compositor Unificado `.composer` (Doca com orbe luminosa de envio + editores), gaveta de contexto (abas **Índice → Crônica → Mundo → Regras → Opções da Crônica**), leitor de volume, permalinks públicos (`/share/p/:id` + capas PNG em `share_covers`), 5 temas × claro/escuro (incluindo *Aventura — Guilda* verde), app shell no celular, PWA instalável (sem service worker).
+- **Entrega:** imagem multi-stage (Node 22 Alpine, build minificado sem sourcemap), Docker e Podman rootless validados, encerramento gracioso, migrações automáticas com backup (`v3→v4→v5→v6→v7→v8→v9→v10→v11→v12`).
 
 ## Pendências e riscos abertos
 
@@ -66,7 +66,7 @@ Nenhuma fase está em andamento. O que resta é, em geral, **validação que só
 - [ ] O autor **ouvir** a narração dos diálogos narrados e avaliar a qualidade literária/efeito no TTS.
 - [ ] Modelos `gemma-*` aparecem no seletor, mas `systemInstruction`/JSON não foram testados com eles.
 - [ ] `npm audit`: 7 vulnerabilidades, todas em dependências de **desenvolvimento** (produção: 0).
-- [ ] A verificação de fidelidade do diálogo é heurística (palavras e ordem; ignora pontuação e não vê palavras acrescentadas dentro de uma fala).
+- [ ] A verificação de fidelidade do diálogo é heurística (palavras por ocorrência, independente de ordem em multi-NPC; ignora pontuação e não vê palavras acrescentadas dentro de uma fala).
 - Ideias sem compromisso: nenhuma registrada pelo autor no momento. Antes de propor algo novo, leia [Decisões](docs/decisoes.md): várias "funcionalidades óbvias" foram recusadas de propósito (ex.: reprodução contínua automática sem confirmar custo).
 
 ## Histórico por fase (todas concluídas)
@@ -132,7 +132,7 @@ npm test                    # Vitest (inclui test/docs.test.ts = check:docs)
 npm run typecheck:all       # Verificação completa de tipos (servidor, cliente, testes e scripts)
 npm run build               # servidor (dist/) + cliente (public/assets/)
 npm run check:docs          # links, âncoras e rotas da documentação
-npm run check:paginas       # 8 temas, cartão de página (Chromium)
+npm run check:paginas       # 10 combinações (5 temas × claro/escuro), cartão de página (Chromium)
 npm run check:mobile        # layout 390 px, 3 alturas, 8 temas
 npm run check:audio         # voz e reprodução contínua
 npm run check:inicio        # tela inicial e Opções, 320–1920 px

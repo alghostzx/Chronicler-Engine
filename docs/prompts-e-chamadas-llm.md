@@ -9,7 +9,7 @@ Todas as chamadas passam exclusivamente pela fronteira [`GeminiGateway`](../src/
 | # | Momento / Gatilho | Rota(s) REST/SSE | Método no SDK | Saída | Timeout | Fonte no código |
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 | [Gerar ou re-gerar página narrativa](#1-gerar-ou-re-gerar-página-narrativa) | `POST /api/sessions/:id/narrative/next`, `POST /api/narrative/pages/:id/regenerate` | `models.generateContentStream` | JSON (`NARRATOR_RESPONSE_SCHEMA`) | `180 s` | [`contextBuilder.ts`](../src/ai/contextBuilder.ts), [`narrator.ts`](../src/prompts/narrator.ts), [`promptDecomposer.ts`](../src/ai/promptDecomposer.ts) |
-| 1b | Decompor prompt longo (Planejador) | `POST /api/sessions/:id/narrative/decompose` | `models.generateContentStream` | JSON (`DECOMPOSE_RESPONSE_SCHEMA`) | `180 s` | [`promptDecomposer.ts`](../src/ai/promptDecomposer.ts) |
+| 1b | [Decompor prompt longo (Planejador)](#1b-decompor-prompt-longo-planejador) | `POST /api/sessions/:id/narrative/decompose` | `models.generateContentStream` | JSON (`DECOMPOSE_RESPONSE_SCHEMA`) | `180 s` | [`promptDecomposer.ts`](../src/ai/promptDecomposer.ts) |
 | 2 | [Gerar ou editar cérebro de NPC (6 pilares)](#2-gerar-ou-editar-cérebro-de-npc-6-pilares) | `POST /api/dialogue/:id/prepare-brains`, `POST /api/dialogue/:id/participants/generate-brain`, `POST /api/dialogue/:id/participants/edit-brain` | `models.generateContentStream` | JSON (`NPC_BRAIN_SCHEMA`) | `180 s` | [`dialogue.ts`](../src/ai/dialogue.ts) |
 | 3 | [Fala de NPC no Modo Diálogo](#3-fala-de-npc-no-modo-diálogo) | `POST /api/dialogue/:id/message` | `models.generateContentStream` | JSON (`NPC_RESPONSE_SCHEMA`) | `180 s` | [`dialogue.ts`](../src/ai/dialogue.ts) |
 | 4 | [Narrar diálogo concluído em prosa](#4-narrar-diálogo-concluído-em-prosa) | `POST /api/dialogue/:id/conclude`, `POST /api/narrative/pages/:id/narrate-dialogue` | `models.generateContentStream` | JSON (`NARRATOR_RESPONSE_SCHEMA`) | `180 s` | [`dialogueProse.ts`](../src/ai/dialogueProse.ts) |
@@ -17,7 +17,7 @@ Todas as chamadas passam exclusivamente pela fronteira [`GeminiGateway`](../src/
 | 6 | [Compactação: auditar e refinar sinopse](#6-compactação-auditar-e-refinar-sinopse) | `POST /api/sessions/:id/compact/refine` | `models.generateContentStream` | Texto livre | `300 s` | [`compaction.ts`](../src/ai/compaction.ts) |
 | 7 | [Contagem de tokens (HP do Narrador)](#7-contagem-de-tokens-hp-do-narrador) | `GET /api/sessions/:id/token-count` | `models.countTokens` | Número (`totalTokens`) | — | [`tokens.ts`](../src/ai/tokens.ts), [`gateway.ts`](../src/ai/gateway.ts) |
 | 8 | [Validação de chave e listagem de modelos](#8-validação-de-chave-e-listagem-de-modelos) | `POST /api/settings/key`, `GET /api/models` | `models.list` | Lista de modelos | — | [`models.ts`](../src/ai/models.ts), [`gateway.ts`](../src/ai/gateway.ts) |
-| 9 | [Narração por voz (TTS) e amostra](#9-narração-por-voz-tts-e-amostra) | `POST /api/pages/:id/audio`, lotes (`.../audio/batch`), auto-start, `POST /api/settings/tts/sample` | `interactions.create` | Áudio WAV (Base64) | `300 s` | [`gateway.ts`](../src/ai/gateway.ts), [`service.ts`](../src/tts/service.ts), [`config.ts`](../src/tts/config.ts) |
+| 9 | [Narração por voz (TTS) e amostra](#9-narração-por-voz-tts-e-amostra) | `POST /api/narrative/pages/:id/audio`, lotes (`.../audio/batch`), auto-start, `POST /api/settings/tts/sample` | `interactions.create` | Áudio WAV (Base64) | `300 s` | [`gateway.ts`](../src/ai/gateway.ts), [`service.ts`](../src/tts/service.ts), [`config.ts`](../src/tts/config.ts) |
 
 ---
 
@@ -94,6 +94,14 @@ Montado por `buildNarratorRequest` ([`src/ai/contextBuilder.ts`](../src/ai/conte
   "propertyOrdering": ["narrative_text", "dialogue_trigger"]
 }
 ```
+
+---
+
+## 1b. Decompor prompt longo (Planejador)
+
+- **Quando acontece:** quando o autor aciona o botão **Decompor prompt em partes** na Doca (ou **Decompor** no modal *Prompt de Origem*), disparando `POST /api/sessions/:id/narrative/decompose` (e novamente ao clicar em **Re-fatiar** com orientação opcional).
+- **Prompt Caching (Gemini 4):** sempre envia `cacheControl: { mode: "OFF" }` (`disableCache: true`), pois é uma chamada single-turn leve. Já durante a execução sequencial da página composta (`TurnRunner.runComposed`), o cache é ativado automaticamente (`disableCache: false`) para que as partes 2..N leiam o prefixo da história com 95% de desconto (`0.05x`).
+- **Montador:** `buildDecomposeRequest` ([`src/ai/promptDecomposer.ts`](../src/ai/promptDecomposer.ts)), enviando até as 5 últimas páginas anteriores como prosa contínua (`buildCorpus`, sem números de página) + `# ESBOÇO LONGO DO JOGADOR A DECOMPOR` + `# ORIENTAÇÃO DO AUTOR PARA A DIVISÃO` (opcional), com `DECOMPOSE_RESPONSE_SCHEMA` (`{ shared_rules, parts: [{ title, prompt }] }`).
 
 ---
 
@@ -296,7 +304,7 @@ Reutiliza `NARRATOR_RESPONSE_SCHEMA` (um eventual `dialogue_trigger` retornado a
 
 ### `systemInstruction` (`COMPACTION_SYSTEM_PROMPT` — compartilhado com `refine`)
 
-> **Prompt Caching (Gemini 4):** `preview` e `refine` compartilham exatamente o mesmo `systemInstruction` e o mesmo prefixo de `userText` (`# CONTEXTO DO MUNDO` + `# TRECHO DA HISTÓRIA ORIGINAL`), garantindo *cache hit* com 95% de desconto ao clicar em **Revisar e enriquecer** dentro da janela de 5 min.
+> **Prompt Caching (Gemini 4):** `preview` e `refine` compartilham exatamente o mesmo `systemInstruction` e o mesmo prefixo de `userText` (`# CONTEXTO DO MUNDO` + `# CRÔNICA ANTERIOR` opcional + `# TRECHO DA HISTÓRIA ORIGINAL`), garantindo *cache hit* com 95% de desconto ao clicar em **Revisar e enriquecer** dentro da janela de 5 min.
 
 ```text
 Você é o Arquivista e Auditor Editorial de uma história colaborativa literária.
@@ -315,6 +323,10 @@ REGRAS GERAIS:
 ```text
 # CONTEXTO DO MUNDO (apenas referência; não resuma esta seção)
 <session.world_context ou "(sem contexto definido)">
+
+# CRÔNICA ANTERIOR (volumes já compactados — apenas referência; não resuma esta seção)   ← opcional
+## Volume 1 — <título>
+<summary_text>
 
 # TRECHO DA HISTÓRIA ORIGINAL
 <generated_text das páginas selecionadas no Corpus Passado>
@@ -340,6 +352,10 @@ Idêntico ao `COMPACTION_SYSTEM_PROMPT` da seção 5 acima (para maximizar o rea
 ```text
 # CONTEXTO DO MUNDO (apenas referência; não resuma esta seção)
 <session.world_context ou "(sem contexto definido)">
+
+# CRÔNICA ANTERIOR (volumes já compactados — apenas referência; não resuma esta seção)   ← opcional
+## Volume 1 — <título>
+<summary_text>
 
 # TRECHO DA HISTÓRIA ORIGINAL
 <generated_text das páginas selecionadas no Corpus Passado>
@@ -368,6 +384,10 @@ Idêntico ao `COMPACTION_SYSTEM_PROMPT` da seção 5 acima (para maximizar o rea
 # CONTEXTO DO MUNDO
 <session.world_context>
 
+# CRÔNICA ANTERIOR (volumes compactados)   ← incluída quando há volumes
+## Volume 1 — <título>
+<summary_text>
+
 # CORPUS NARRATIVO (história até aqui)
 <generated_text das páginas ativas>
 
@@ -389,7 +409,7 @@ Idêntico ao `COMPACTION_SYSTEM_PROMPT` da seção 5 acima (para maximizar o rea
 ## 9. Narração por voz (TTS) e amostra
 
 - **Quando acontece:**
-  - Ao clicar em **Ouvir** numa página (`POST /api/pages/:id/audio`), em reprodução contínua (`POST /api/sessions/:id/audio/batch` e `POST /api/archives/:id/audio/batch`) ou automaticamente após uma nova página se `tts_auto` estiver ligado;
+  - Ao clicar em **Ouvir** numa página (`POST /api/narrative/pages/:id/audio`), em reprodução contínua (`POST /api/sessions/:id/audio/batch` e `POST /api/archives/:id/audio/batch`) ou automaticamente após uma nova página se `tts_auto` estiver ligado;
   - Ao clicar em **Ouvir amostra** em **Opções → Narração por voz** (`POST /api/settings/tts/sample`).
 - **Método:** `ai.interactions.create` (Interactions API — não usa `generateContent` nem `systemInstruction`, pois o modelo TTS leria instruções em voz alta). Timeout de `300 s` (`SYNTHESIS_TIMEOUT_MS`), respeitando o limite de chamadas por minuto (`TTS_MAX_RPM`, padrão 10 RPM) e o cache incremental por trecho WAV (`page_audio_chunks`).
 - **Pré-processamento do texto:** cada página passa por `cleanForSpeech` e `splitForSpeech` ([`src/tts/text.ts`](../src/tts/text.ts)), dividindo o texto em trechos de até ~1.500 caracteres sintetizados em paralelo. Na amostra, o texto fixo (`TTS_SAMPLE_TEXT` em [`src/tts/config.ts`](../src/tts/config.ts)) é:
@@ -420,7 +440,8 @@ Idêntico ao `COMPACTION_SYSTEM_PROMPT` da seção 5 acima (para maximizar o rea
   "response_format": { "type": "audio" },
   "generation_config": {
     "speech_config": [{ "voice": "<tts_voice, padrão: Gacrux>" }]
-  }
+  },
+  "cache_control": { "mode": "off" }
 }
 ```
 

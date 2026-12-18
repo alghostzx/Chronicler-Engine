@@ -35,7 +35,7 @@ Cada página compartilhada (e cada volume exportado em EPUB) ganha automaticamen
   - Título da aventura com quebra de linha automática;
   - Número da página (`Página N`) ou do volume (`Volume V` + faixa `Páginas X a Y`);
   - Selo de diálogo (`Diálogo com {NPC}`) quando a página for `kind = 'dialogue'`.
-- **Cache inteligente em SQLite (`share_covers`):** a capa é gerada na primeira requisição e guardada no banco com um *fingerprint* SHA-256 (tema, título, rótulo e selo de diálogo). Se você trocar o tema ou editar o título da crônica, a capa é **re-gerada automaticamente** na próxima leitura. Ao excluir a crônica, as capas somem em cascata.
+- **Cache inteligente em SQLite (`share_covers`):** a capa é gerada na primeira requisição e guardada no banco com um *fingerprint* SHA-256 (tema, título, título da série, rótulo e selo de diálogo). Se você trocar o tema, editar o título da crônica ou renomear um volume (`PUT /api/archives/:id`), a capa é **re-gerada automaticamente** na próxima leitura. Ao excluir a crônica, as capas somem em cascata.
 
 ---
 
@@ -67,7 +67,7 @@ access_control:
 
 Volumes já consolidados pela compactação (que não mudam mais) podem ser baixados como livros **EPUB 3** prontos para leitores digitais e apps de audiolivro:
 
-- Na aba **Crônica** da gaveta lateral (e no cabeçalho do **Leitor de Volume**), cada volume tem um botão de download com seletor de formato ao lado (**EPUB** por padrão, com opção **Markdown**).
+- Na aba **Crônica** da gaveta lateral (2ª aba, entre *Índice* e *Mundo*) e no cabeçalho do **Leitor de Volume**, cada volume traz seus botões de ação (**Ler**, **Exportar** e **Editar** título/sinopse) no topo, acima da sinopse, com seletor de formato (**EPUB** por padrão, com opção **Markdown**).
 - O arquivo `.epub` (`GET /api/archives/:id/export?format=epub`) inclui:
   - A capa PNG temática do volume (estilo série de livros quando o volume tiver título: título da crônica menor no topo, **título do volume grande em destaque no centro**, e `Volume V` + `Páginas X a Y` abaixo do divisor);
   - Metadados de série preenchidos no `content.opf`: `belongs-to-collection` / `collection-type="series"` / `group-position` (EPUB 3), além de `series`, `series_part`, `calibre:series` e `calibre:series_index`;

@@ -1,6 +1,6 @@
 # Modelo de dados e migrações
 
-O SQLite roda localmente (por padrão em `./data/chronicler.db`; `/data/chronicler.db` no contêiner) com o driver síncrono `better-sqlite3`. A fonte da verdade do schema é [`src/db/schema.ts`](../src/db/schema.ts) (`SCHEMA_VERSION = 11`); este documento explica o que cada parte significa. Todos os IDs usam **UUIDv7** (RFC 9562).
+O SQLite roda localmente (por padrão em `./data/chronicler.db`; `/data/chronicler.db` no contêiner) com o driver síncrono `better-sqlite3`. A fonte da verdade do schema é [`src/db/schema.ts`](../src/db/schema.ts) (`SCHEMA_VERSION = 12`); este documento explica o que cada parte significa. Todos os IDs usam **UUIDv7** (RFC 9562).
 
 ## Tabelas
 
@@ -9,6 +9,7 @@ erDiagram
   sessions ||--o{ narrative_pages : tem
   sessions ||--o{ chronicle_archives : tem
   sessions ||--o{ dialogue_sessions : tem
+  sessions ||--o{ share_covers : tem
   narrative_pages ||--o| page_audio : "tem (BLOB MP3)"
   narrative_pages ||--o{ page_audio_chunks : "tem (BLOBs WAV)"
   dialogue_sessions ||--o{ dialogue_participants : tem
@@ -20,10 +21,10 @@ Todas as tabelas filhas usam `ON DELETE CASCADE`: excluir uma sessão apaga pág
 
 | Tabela | Papel |
 | --- | --- |
-| `app_settings` | Configurações globais em chave/valor: chave da API, modelo padrão, padrões de voz (`tts_*`) |
+| `app_settings` | Configurações globais em chave/valor: chave da API, modelo padrão, padrões de voz (`tts_*`), `narrator_cache` e `hp_alert_percent` |
 | `sessions` | Uma crônica: `title`, `system_rules`, `world_context`, `active_theme` (`medieval`, `aventura`, `cyberpunk`, `pos-apocaliptico`, `contemporaneo`), `token_limit` (1.000.000), `model` (`NULL` = padrão global), `tts_auto` (`NULL` = herda o padrão global; vale para páginas de prosa e de diálogo), `share_enabled` (`0`/`1`, irreversível depois de ligado), `draft_prompt` (rascunho salvo automaticamente do prompt de página nova na Doca) |
 | `narrative_pages` | As páginas do Tome (abaixo) |
-| `chronicle_archives` | Um volume por compactação: `volume_number`, `summary_text` (a sinopse revisada) e a faixa `covered_page_start_index`…`covered_page_end_index`. `UNIQUE (session_id, volume_number)` |
+| `chronicle_archives` | Um volume por compactação: `volume_number`, `title` (título opcional do volume), `summary_text` (a sinopse revisada, injetada dinamicamente no contexto da IA) e a faixa `covered_page_start_index`…`covered_page_end_index`. `UNIQUE (session_id, volume_number)` |
 | `dialogue_sessions` | Diálogos com NPC(s): `npc_name` (resumo formatado dos nomes dos participantes), `player_name`, `dynamic_system_prompt`, `status` (`active`/`concluded`), `page_id` (a página em que virou), `redo_page_id` (página que um *Refazer* vai substituir), `pending_participant_id` e `pending_pass_turn` (ponto de retomada caso o turno de um NPC falhe no meio da rodada) |
 | `dialogue_participants` | NPCs participantes de cada diálogo em ordem de turno (`order_index`), com `npc_name` e `dynamic_system_prompt` individual (editável pelo autor durante o diálogo e preservado para *Refazer*) |
 | `dialogue_messages` | Falas da conversa em andamento (`sender` `player`/`npc`, `speaker_name` para identificar qual NPC falou). **Apagadas ao encerrar**: a página é a fonte da verdade |
