@@ -1,5 +1,5 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import { buildNarratorRequest, type ArchiveSummaryRef, type NarratorRequestParts } from '../ai/contextBuilder.js';
+import { buildComposedNarratorRequest, type ArchiveSummaryRef, type NarratorRequestParts } from '../ai/contextBuilder.js';
 import { NpcResponseError } from '../ai/dialogue.js';
 import { GenerationError } from '../ai/gateway.js';
 import { streamNarratorTurn } from '../ai/narrator.js';
@@ -163,7 +163,7 @@ export class TurnRunner {
       archives: ArchiveSummaryRef[];
       precedingPages: Pick<Page, 'generated_text' | 'order_index'>[];
       parts: string[];
-      sharedRules?: string;
+      sharedContext?: string;
       persist: (result: NarratorResult, model: string) => PersistOutcome;
     },
   ): Promise<void> {
@@ -175,7 +175,6 @@ export class TurnRunner {
     try {
       sse.send('start', { model });
 
-      const baseOrder = opts.precedingPages.reduce((m, p) => Math.max(m, p.order_index), 0);
       const generatedChunks: string[] = [];
       let lastTrigger: NarratorResult['dialogue_trigger'] = { activate: false };
 
@@ -188,26 +187,19 @@ export class TurnRunner {
           message: `Narrando parte ${partNumber} de ${parts.length}…`,
         });
 
-        const syntheticPreceding: Pick<Page, 'generated_text' | 'order_index'>[] = [
-          ...opts.precedingPages,
-          ...generatedChunks.map((text, idx) => ({
-            order_index: baseOrder + idx + 1,
-            generated_text: text,
-          })),
-        ];
-
         const partInstruction = buildComposedPartInstruction({
           partPrompt: parts[i]!,
-          sharedRules: opts.sharedRules,
           partIndex: partNumber,
           totalParts: parts.length,
         });
 
-        const request = buildNarratorRequest({
+        const request = buildComposedNarratorRequest({
           session,
           archives: opts.archives,
-          precedingPages: syntheticPreceding,
-          playerInstruction: partInstruction,
+          precedingPages: opts.precedingPages,
+          sharedContext: opts.sharedContext,
+          generatedParts: generatedChunks,
+          partInstruction,
         });
 
         let partResult: NarratorResult | undefined;

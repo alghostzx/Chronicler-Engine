@@ -13,6 +13,8 @@ export type ArchiveSummaryRef = Pick<ChronicleArchive, 'volume_number' | 'summar
 const WORLD_HEADER = '# CONTEXTO DO MUNDO';
 const CHRONICLE_HEADER = '# CRÔNICA ANTERIOR (volumes compactados)';
 const CORPUS_HEADER = '# CORPUS NARRATIVO (história até aqui)';
+const COMPOSED_SHARED_CONTEXT_HEADER = '# CONTEXTO COMPARTILHADO DESTA PÁGINA COMPOSTA (aplica-se a todas as partes)';
+const COMPOSED_GENERATED_PARTS_HEADER = '# PARTES JÁ NARRADAS DESTA PÁGINA COMPOSTA';
 const INPUT_HEADER = '# AÇÃO / ESBOÇO DO JOGADOR PARA A PRÓXIMA CENA';
 
 /** Formata o rótulo de um volume: "Volume N — Título" (ou "Volume N" se sem título). */
@@ -82,5 +84,36 @@ export function buildNarratorRequest(input: {
   return {
     systemInstruction: input.session.system_rules,
     userText: `${prefix}\n\n${INPUT_HEADER}\n${input.playerInstruction.trim()}`,
+  };
+}
+
+/**
+ * Monta o payload de uma parte de página composta mantendo o prefixo estável para o prompt cache:
+ *   1. Mundo + Crônica + Corpus anterior (estável nas N partes)
+ *   2. Contexto compartilhado desta página composta (estável nas N partes, gravado em cache já na Parte 1)
+ *   3. Partes já narradas desta página composta (append-only nas Partes 2..N)
+ *   4. Ação / esboço da parte atual.
+ */
+export function buildComposedNarratorRequest(input: {
+  session: Pick<Session, 'system_rules' | 'world_context'>;
+  archives?: ArchiveSummaryRef[];
+  precedingPages: Pick<Page, 'generated_text' | 'order_index'>[];
+  sharedContext?: string;
+  generatedParts?: string[];
+  partInstruction: string;
+}): NarratorRequestParts {
+  const sections: string[] = [buildStoryPrefix(input.session, buildCorpus(input.precedingPages), input.archives)];
+  const shared = input.sharedContext?.trim();
+  if (shared) {
+    sections.push(`${COMPOSED_SHARED_CONTEXT_HEADER}\n${shared}`);
+  }
+  const generated = (input.generatedParts ?? []).map((t) => t.trim()).filter((t) => t.length > 0);
+  if (generated.length > 0) {
+    sections.push(`${COMPOSED_GENERATED_PARTS_HEADER}\n${generated.join('\n\n')}`);
+  }
+  sections.push(`${INPUT_HEADER}\n${input.partInstruction.trim()}`);
+  return {
+    systemInstruction: input.session.system_rules,
+    userText: sections.join('\n\n'),
   };
 }
