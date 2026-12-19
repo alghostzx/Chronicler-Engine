@@ -341,6 +341,47 @@ describe('migrações do banco', () => {
     db.close();
   });
 
+  it('v12 → v13: adiciona shared_context e narrative_page_parts preservando páginas existentes como simples', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'chronicler-mig-'));
+    const file = path.join(dir, 'chronicler.db');
+    const raw = new Database(file);
+    raw.pragma('foreign_keys = ON');
+    raw.exec(SCHEMA_V3_SQL);
+    for (const m of MIGRATIONS.filter((x) => x.version <= 12)) m.up(raw);
+    raw.pragma('user_version = 12');
+    raw.exec(`
+      INSERT INTO sessions (id, title, system_rules, world_context) VALUES ('s1', 'Crônica V12', 'r', 'w');
+      INSERT INTO narrative_pages (id, session_id, order_index, player_instruction, generated_text) VALUES
+        ('p1', 's1', 1, 'Prompt antigo', 'Prosa existente na v12.');
+    `);
+    raw.close();
+
+    const db = openDatabase(file);
+    expect(db.pragma('user_version', { simple: true })).toBe(SCHEMA_VERSION);
+    expect(fs.existsSync(`${file}.v12.bak`)).toBe(true);
+    const page = db
+      .prepare(
+        `SELECT id, generated_text, shared_context,
+                (SELECT COUNT(*) FROM narrative_page_parts WHERE page_id = narrative_pages.id) AS parts_count
+         FROM narrative_pages WHERE id = 'p1'`,
+      )
+      .get();
+    expect(page).toEqual({
+      id: 'p1',
+      generated_text: 'Prosa existente na v12.',
+      shared_context: '',
+      parts_count: 0,
+    });
+    // Verifica que narrative_page_parts aceita inserção e apaga em CASCADE ao remover a página
+    db.prepare(
+      `INSERT INTO narrative_page_parts (id, page_id, part_index, title, prompt, generated_text)
+       VALUES ('pt1', 'p1', 1, 'Parte 1', 'Sub 1', 'Texto 1')`,
+    ).run();
+    db.prepare("DELETE FROM narrative_pages WHERE id = 'p1'").run();
+    expect(db.prepare('SELECT COUNT(*) AS n FROM narrative_page_parts').get()).toEqual({ n: 0 });
+    db.close();
+  });
+
   it('copia o banco antes de migrar (arquivo .v3.bak, íntegro e ainda na versão 3)', () => {
     const file = bancoV3();
     openDatabase(file).close();

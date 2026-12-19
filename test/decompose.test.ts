@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { detectCascadeStartIndex } from '../client/views/session/composedPartsModals.js';
 import { buildComposedNarratorRequest } from '../src/ai/contextBuilder.js';
 import {
   buildComposedPartInstruction,
@@ -135,6 +136,47 @@ describe('promptDecomposer (unit)', () => {
     expect(r1.userText).not.toContain('# PARTES JÁ NARRADAS DESTA PÁGINA COMPOSTA');
     expect(r2.userText.indexOf('# PARTES JÁ NARRADAS DESTA PÁGINA COMPOSTA')).toBeGreaterThan(idx2);
     expect(r3.userText.indexOf('Texto parte 1.')).toBeLessThan(r3.userText.indexOf('Texto parte 2.'));
+  });
+
+  it('detectCascadeStartIndex calcula corretamente o ponto de corte da cascata em todos os cenários', () => {
+    const orig = [{ prompt: 'P1' }, { prompt: 'P2' }, { prompt: 'P3' }];
+
+    // Sem alterações -> Parte 1 (hasChanges: false)
+    expect(detectCascadeStartIndex('ctx', 'ctx', orig, [{ prompt: 'P1' }, { prompt: 'P2' }, { prompt: 'P3' }])).toEqual({
+      startIndex: 1,
+      isTruncateOnly: false,
+      hasChanges: false,
+    });
+
+    // shared_context alterado -> sempre Parte 1
+    expect(detectCascadeStartIndex('ctx', 'ctx novo', orig, [{ prompt: 'P1' }, { prompt: 'P2' }, { prompt: 'P3' }])).toEqual({
+      startIndex: 1,
+      isTruncateOnly: false,
+      hasChanges: true,
+    });
+
+    // Sub-prompt da Parte 2 e Parte 3 alterados -> Parte 2
+    expect(detectCascadeStartIndex('ctx', 'ctx', orig, [{ prompt: 'P1' }, { prompt: 'P2 edit' }, { prompt: 'P3 edit' }])).toEqual({
+      startIndex: 2,
+      isTruncateOnly: false,
+      hasChanges: true,
+    });
+
+    // Adicionou Parte 4 ao final sem alterar 1..3 -> gera só Parte 4
+    expect(
+      detectCascadeStartIndex('ctx', 'ctx', orig, [{ prompt: 'P1' }, { prompt: 'P2' }, { prompt: 'P3' }, { prompt: 'P4' }]),
+    ).toEqual({
+      startIndex: 4,
+      isTruncateOnly: false,
+      hasChanges: true,
+    });
+
+    // Removeu Parte 3 sem alterar 1..2 -> truncamento puro (sem IA)
+    expect(detectCascadeStartIndex('ctx', 'ctx', orig, [{ prompt: 'P1' }, { prompt: 'P2' }])).toEqual({
+      startIndex: 3,
+      isTruncateOnly: true,
+      hasChanges: true,
+    });
   });
 });
 
