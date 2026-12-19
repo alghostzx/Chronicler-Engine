@@ -62,12 +62,17 @@ window.addEventListener = ((type: string, listener: EventListenerOrEventListener
   addWindowListener(type, listener, options);
 }) as typeof window.addEventListener;
 
-async function boot(opts: { withKey: boolean; hash?: string }): Promise<void> {
+async function boot(opts: {
+  withKey: boolean;
+  hash?: string;
+  seed?: (repos: ReturnType<typeof createRepositories>) => string | void;
+}): Promise<void> {
   for (const [type, listener] of windowListeners.splice(0)) window.removeEventListener(type, listener);
 
   gateway = mockGateway();
   const repos = createRepositories(openDatabase(':memory:'));
   if (opts.withKey) repos.settings.set('gemini_api_key', FAKE_KEY);
+  const seededHash = opts.seed?.(repos);
   app = await buildApp(loadConfig({ PUBLIC_DIR: '/inexistente' }), { repos, gatewayFactory: () => gateway });
   await app.listen({ port: 0, host: '127.0.0.1' });
   const addr = app.server.address();
@@ -76,7 +81,7 @@ async function boot(opts: { withKey: boolean; hash?: string }): Promise<void> {
 
   document.documentElement.className = '';
   document.body.innerHTML = INDEX.slice(INDEX.indexOf('<body'), INDEX.indexOf('</body>')).replace(/<script[\s\S]*?<\/script>/g, '').replace(/^<body[^>]*>/, '');
-  location.hash = opts.hash ?? '#/';
+  location.hash = seededHash ?? opts.hash ?? '#/';
   // O jsdom despacha `hashchange` de forma assíncrona: deixa o evento pendente passar antes de
   // registrar o roteador desta instância, senão ele re-renderizaria a tela no meio do teste.
   await new Promise((r) => setTimeout(r, 30));
@@ -1103,5 +1108,97 @@ describe('UI — sessão', () => {
       'página composta atualizada via cascata',
     );
     expect(gateway.requests).toHaveLength(1);
+
+    // Botão "Re-gerar daqui" na Parte 2 funciona mesmo sem alterar o sub-prompt
+    click(document.querySelector<HTMLButtonElement>('section.page-card button[aria-label="Editar prompt e re-gerar"]')!);
+    click(await waitFor(() => document.querySelector<HTMLButtonElement>('[data-prompt-tab="parts"]'), 'aba Sub-prompts (2)'));
+    const regenHere2 = await waitFor(
+      () => document.querySelector<HTMLButtonElement>('[data-cascade-from="2"]'),
+      'botão Re-gerar daqui da Parte 2',
+    );
+    gateway.requests.length = 0;
+    gateway.queue(narratorJson('Prosa re-rolada da Parte 2.'));
+    click(regenHere2);
+    await waitFor(
+      () => text().includes('Prosa rica do Dia 1.') && text().includes('Prosa re-rolada da Parte 2.') && !button('Narrando…'),
+      'Parte 2 re-rolada via Re-gerar daqui',
+    );
+    expect(gateway.requests).toHaveLength(1);
+  });
+
+  it('tts_enabled = false oculta controles nativos de voz na página e no volume', async () => {
+    await boot({
+      withKey: true,
+      seed: (repos) => {
+        repos.settings.set('tts_enabled', '0');
+        const s = repos.sessions.create({ title: 'Sem Áudio', system_rules: 'r', world_context: 'w' });
+        repos.pages.append(s.id, { player_instruction: 'i1', generated_text: 'Prosa limpa para leitura no ElevenReader.' });
+        return `#/s/${s.id}`;
+      },
+    });
+    await waitFor(() => text().includes('Prosa limpa para leitura no ElevenReader.'), 'página carregada');
+
+    expect(document.querySelector('button[aria-label="Ouvir esta página"]')).toBeNull();
+    expect(document.querySelector('button[aria-label="Reproduzir a partir daqui"]')).toBeNull();
+  });
+
+  it('página de diálogo cru exibe "Narrar diálogo" e converte em prosa preservando as falas', async () => {
+    await boot({
+      withKey: true,
+      seed: (repos) => {
+        const s = repos.sessions.create({ title: 'Diálogo Cru', system_rules: 'r', world_context: 'w' });
+        repos.pages.append(s.id, {
+          player_instruction: '**Protagonista:** Olá, Elena.\n\n**Elena:** Bem-vindo de volta.',
+          generated_text: '**Protagonista:** Olá, Elena.\n\n**Elena:** Bem-vindo de volta.',
+          kind: 'dialogue',
+          npc_name: 'Elena',
+          raw_dialogue: true,
+        });
+        return `#/s/${s.id}`;
+      },
+    });
+    const narrateBtn = await waitFor(
+      () => document.querySelector<HTMLButtonElement>('section.page-card button[aria-label="Narrar diálogo"]'),
+      'botão Narrar diálogo na página crua',
+    );
+
+    gateway.queue(narratorJson('Ele sorriu ao vê-la.\n\n— Olá, Elena.\n\nEla respondeu sem hesitar:\n\n— Bem-vindo de volta.'));
+    click(narrateBtn);
+    const confirmBtn = await waitFor(() => button('Narrar diálogo'), 'confirmação de Narrar diálogo');
+    click(confirmBtn);
+    await waitFor(() => text().includes('Ele sorriu ao vê-la.'), 'diálogo narrado em prosa');
+    expect(document.querySelector('section.page-card button[aria-label="Narrar diálogo"]')).toBeNull();
+  });
+
+  it('aba Crônica exibe controle de exportação EPUB/Markdown para volume compactado', async () => {
+    let archId = '';
+    await boot({
+      withKey: true,
+      seed: (repos) => {
+        const s = repos.sessions.create({ title: 'Crônica EPUB', system_rules: 'r', world_context: 'w' });
+        repos.pages.append(s.id, { player_instruction: 'i1', generated_text: 'Primeira página arquivada.' });
+        repos.pages.archiveRange(s.id, 1, 1);
+        archId = repos.archives.create(s.id, {
+          title: 'O Início',
+          summary_text: 'Sinopse do volume 1.',
+          covered_page_start_index: 1,
+          covered_page_end_index: 1,
+        }).id;
+        return `#/s/${s.id}`;
+      },
+    });
+    const chronicleTab = await waitFor(() => button('Crônica'), 'aba Crônica');
+    click(chronicleTab);
+    const epubBtn = await waitFor(
+      () => document.querySelector<HTMLButtonElement>('button[aria-label="Exportar Volume 1 em EPUB"]'),
+      'botão Exportar Volume 1 em EPUB',
+    );
+    expect(epubBtn).not.toBeNull();
+
+    // Troca o formato para Markdown e verifica atualização do aria-label
+    const fmtSelect = document.querySelector<HTMLSelectElement>(`[data-volume-export-format="${archId}"]`)!;
+    fmtSelect.value = 'md';
+    fmtSelect.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(epubBtn.getAttribute('aria-label')).toBe('Salvar Volume 1 em Markdown');
   });
 });
