@@ -19,7 +19,7 @@ export interface DecomposeModalOptions {
   beforePageId?: string;
   /** Quantidade de páginas posteriores que serão descartadas em caso de regeneração intermediária. */
   laterCount?: number;
-  onConfirm: (result: { parts: string[]; sharedContext: string }) => void;
+  onConfirm: (result: { parts: string[]; partTitles: string[]; sharedContext: string }) => void;
 }
 
 const TARGET_PART_OPTIONS = ['', '2', '3', '4', '5', '6', '7', '8', '9', '10'] as const;
@@ -280,13 +280,22 @@ export function openDecomposeModal(opts: DecomposeModalOptions): void {
         type: 'button',
         disabled: busy,
         onClick: () => {
-          const cleaned = parts.map((p) => p.prompt.trim()).filter((p) => p.length > 0);
-          if (cleaned.length < 2) {
+          const valid = parts
+            .map((p, i) => ({
+              title: p.title.trim() || `Parte ${i + 1}`,
+              prompt: p.prompt.trim(),
+            }))
+            .filter((p) => p.prompt.length > 0);
+          if (valid.length < 2) {
             toast('Mantenha ao menos 2 partes preenchidas para a página composta.', 'error');
             return;
           }
           modal.close();
-          opts.onConfirm({ parts: cleaned, sharedContext: sharedContext.trim() });
+          opts.onConfirm({
+            parts: valid.map((p) => p.prompt),
+            partTitles: valid.map((p) => p.title),
+            sharedContext: sharedContext.trim(),
+          });
         },
       },
       icon('layers', 15),

@@ -39,9 +39,11 @@ Eventos SSE e o ciclo de geração: [Arquitetura](arquitetura.md#ciclo-de-uma-ge
 | Rota | Descrição |
 | --- | --- |
 | `POST /api/sessions/:id/narrative/decompose` | `{ player_instruction, guidance?, before_page_id?, target_parts? }` → `{ shared_context, parts: [{ title, prompt }] }`: decompõe um esboço longo em contexto compartilhado (extraído apenas do esboço) + sub-prompts focados (`disableCache: true`, usando até 5 páginas recentes como prosa contínua; `target_parts` 2–10 opcional) |
-| `POST /api/sessions/:id/narrative/next` | `{ player_instruction, composed_parts?, composed_shared_context? }`: gera a próxima página por SSE (`start`, `chunk`, `status`, `page`, `dialogue_trigger`, `error`, `done`); com `composed_parts` (2–12), executa em sequência com cache ativo no lote e consolida em 1 página atômica |
+| `POST /api/sessions/:id/narrative/next` | `{ player_instruction, composed_parts?, composed_part_titles?, composed_shared_context? }`: gera a próxima página por SSE (`start`, `chunk`, `status`, `page`, `dialogue_trigger`, `error`, `done`); com `composed_parts` (2–12), executa em sequência com cache ativo no lote, grava as sub-partes em `narrative_page_parts` e consolida em 1 página atômica |
 | `PUT /api/narrative/pages/:id` | `{ generated_text }`: edição direta; preserva as seguintes; descarta o MP3 da página (preservando trechos em cache para sintetizar só as mudanças) |
-| `POST /api/narrative/pages/:id/regenerate` | `{ player_instruction, confirm_truncate?, composed_parts?, composed_shared_context? }` (SSE): refaz a página (normal ou composta); `409 truncation_required` com `pages_to_discard` se houver seguintes e faltar a confirmação |
+| `GET /api/narrative/pages/:id/parts` | `{ page_id, shared_context, parts: [{ id, part_index, title, prompt, generated_text }] }`: lista o contexto compartilhado e as sub-partes persistidas de uma página composta |
+| `PUT /api/narrative/pages/:id/parts` | `{ parts: [{ id, generated_text }] }`: edita diretamente o texto de uma ou mais sub-partes, reconstrói `generated_text` preservando páginas seguintes e invalida o MP3 consolidado |
+| `POST /api/narrative/pages/:id/regenerate` | `{ player_instruction, confirm_truncate?, composed_parts?, composed_part_titles?, composed_shared_context?, start_part_index? }` (SSE): refaz a página (normal, composta ou cascata a partir da Parte `start_part_index`, preservando `1..(K-1)`); `409 truncation_required` com `pages_to_discard` se houver seguintes e faltar a confirmação |
 | `POST /api/narrative/pages/:id/branch` | `{ confirm_truncate? }`: descarta as seguintes (sem gerar); `{ discarded, last_page_id }` |
 
 ## Diálogo

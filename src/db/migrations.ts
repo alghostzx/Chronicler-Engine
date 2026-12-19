@@ -221,4 +221,28 @@ export const MIGRATIONS: readonly Migration[] = [
       db.exec(`ALTER TABLE chronicle_archives ADD COLUMN title TEXT NOT NULL DEFAULT '';`);
     },
   },
+  {
+    version: 13,
+    description: 'sub-partes persistidas de páginas compostas (narrative_pages.shared_context + narrative_page_parts)',
+    up(db) {
+      db.exec(`
+        ALTER TABLE narrative_pages ADD COLUMN shared_context TEXT NOT NULL DEFAULT '';
+
+        CREATE TABLE IF NOT EXISTS narrative_page_parts (
+            id TEXT PRIMARY KEY,
+            page_id TEXT NOT NULL,
+            part_index INTEGER NOT NULL,
+            title TEXT NOT NULL DEFAULT '',
+            prompt TEXT NOT NULL,
+            generated_text TEXT NOT NULL,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (page_id) REFERENCES narrative_pages(id) ON DELETE CASCADE,
+            UNIQUE (page_id, part_index)
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_narrative_page_parts_page ON narrative_page_parts(page_id, part_index);
+      `);
+    },
+  },
 ];

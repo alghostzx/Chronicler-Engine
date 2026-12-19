@@ -35,6 +35,7 @@ import { captureSendOrigin, launchSendSpark, type SendOrigin } from '../sendAnim
 import { pageCard, pageHeader } from '../pageCard';
 import { openCompaction } from './compaction';
 import { createDrawer } from './drawer';
+import { openComposedPromptModal, openEditPartsModal } from './session/composedPartsModals';
 import { openDecomposeModal } from './session/decomposeModal';
 import { renderDialogueCard } from './session/dialogueCard';
 import { createDraftStatusWidget, renderDockView } from './session/dock';
@@ -358,37 +359,70 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
       busy: busy || !!dlg,
       laterCount,
       onEditText: () => {
+        if ((b.parts_count ?? 0) > 0) {
+          openEditPartsModal(b, (updated) => {
+            const idx = detail.pages.findIndex((p) => p.id === updated.id);
+            if (idx >= 0) detail.pages[idx] = updated;
+            renderTome(false);
+            void refreshTokens();
+          });
+          return;
+        }
         editingId = b.id;
         renderTome(false);
       },
-      onEditPrompt: () =>
-        openRegenerateModal(
-          b,
-          laterCount,
-          (instruction, confirmTruncate) => {
-            void runTurn(`/api/narrative/pages/${b.id}/regenerate`, { player_instruction: instruction, confirm_truncate: confirmTruncate }, b.id);
-          },
-          (instruction) => {
-            openDecomposeModal({
-              sessionId,
-              playerInstruction: instruction,
-              beforePageId: b.id,
-              laterCount,
-              onConfirm: ({ parts, sharedContext }) => {
-                void runTurn(
-                  `/api/narrative/pages/${b.id}/regenerate`,
-                  {
-                    player_instruction: instruction,
-                    confirm_truncate: laterCount > 0,
-                    composed_parts: parts,
-                    ...(sharedContext ? { composed_shared_context: sharedContext } : {}),
-                  },
-                  b.id,
-                );
-              },
-            });
-          },
-        ),
+      onEditPrompt: () => {
+        const handleDecompose = (instruction: string) => {
+          openDecomposeModal({
+            sessionId,
+            playerInstruction: instruction,
+            beforePageId: b.id,
+            laterCount,
+            onConfirm: ({ parts, partTitles, sharedContext }) => {
+              void runTurn(
+                `/api/narrative/pages/${b.id}/regenerate`,
+                {
+                  player_instruction: instruction,
+                  confirm_truncate: laterCount > 0,
+                  composed_parts: parts,
+                  composed_part_titles: partTitles,
+                  ...(sharedContext ? { composed_shared_context: sharedContext } : {}),
+                },
+                b.id,
+              );
+            },
+          });
+        };
+        const handleRegenNormal = (instruction: string, confirmTruncate: boolean) => {
+          void runTurn(
+            `/api/narrative/pages/${b.id}/regenerate`,
+            { player_instruction: instruction, confirm_truncate: confirmTruncate },
+            b.id,
+          );
+        };
+        if ((b.parts_count ?? 0) > 0) {
+          openComposedPromptModal(b, laterCount, {
+            onRegenerateNormal: handleRegenNormal,
+            onDecompose: handleDecompose,
+            onCascade: ({ instruction, parts, partTitles, sharedContext, startPartIndex, confirmTruncate }) => {
+              void runTurn(
+                `/api/narrative/pages/${b.id}/regenerate`,
+                {
+                  player_instruction: instruction,
+                  confirm_truncate: confirmTruncate,
+                  composed_parts: parts,
+                  composed_part_titles: partTitles,
+                  ...(sharedContext ? { composed_shared_context: sharedContext } : {}),
+                  start_part_index: startPartIndex,
+                },
+                b.id,
+              );
+            },
+          });
+          return;
+        }
+        openRegenerateModal(b, laterCount, handleRegenNormal, handleDecompose);
+      },
       onRedoDialogue: () => void redoDialogue(b, laterCount),
       onNarrateDialogue: () => void narrateDialogue(b),
       replacing: dlg?.dialogue.redo_page_id === b.id,
@@ -780,11 +814,12 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
     openDecomposeModal({
       sessionId,
       playerInstruction: text,
-      onConfirm: async ({ parts, sharedContext }) => {
+      onConfirm: async ({ parts, partTitles, sharedContext }) => {
         narrativeInFlight = true;
         const ok = await runTurn(`/api/sessions/${sessionId}/narrative/next`, {
           player_instruction: text,
           composed_parts: parts,
+          composed_part_titles: partTitles,
           ...(sharedContext ? { composed_shared_context: sharedContext } : {}),
         });
         narrativeInFlight = false;

@@ -258,11 +258,168 @@ describe('Decompositor de Prompt e Página Composta (rotas)', () => {
         player_instruction: 'Prompt longo revisado.',
         composed_shared_context: 'Clima de tempestade durante toda a sequência.',
         composed_parts: ['Parte A', 'Parte B'],
+        composed_part_titles: ['Início da tempestade', 'Clímax no pátio'],
       },
     });
     expect(res.statusCode).toBe(200);
     const updated = t.repos.pages.get(p2.id)!;
     expect(updated.player_instruction).toBe('Prompt longo revisado.');
     expect(updated.generated_text).toBe('Nova parte A.\n\nNova parte B.');
+    expect(updated.shared_context).toBe('Clima de tempestade durante toda a sequência.');
+    expect(updated.parts_count).toBe(2);
+
+    const partsRes = await t.app.inject({ method: 'GET', url: `/api/narrative/pages/${p2.id}/parts` });
+    expect(partsRes.statusCode).toBe(200);
+    expect(partsRes.json().shared_context).toBe('Clima de tempestade durante toda a sequência.');
+    expect(partsRes.json().parts.map((p: { title: string; prompt: string; generated_text: string }) => ({
+      title: p.title,
+      prompt: p.prompt,
+      generated_text: p.generated_text,
+    }))).toEqual([
+      { title: 'Início da tempestade', prompt: 'Parte A', generated_text: 'Nova parte A.' },
+      { title: 'Clímax no pátio', prompt: 'Parte B', generated_text: 'Nova parte B.' },
+    ]);
+  });
+
+  it('PUT /api/narrative/pages/:id/parts edita sub-parte diretamente, reconstrói generated_text e preserva páginas posteriores', async () => {
+    t.gateway.queue(narratorJson('Parte 1 original.'));
+    t.gateway.queue(narratorJson('Parte 2 original.'));
+    await t.app.inject({
+      method: 'POST',
+      url: `/api/sessions/${sessionId}/narrative/next`,
+      payload: {
+        player_instruction: 'Prompt longo.',
+        composed_shared_context: 'Contexto X.',
+        composed_parts: ['Sub 1', 'Sub 2'],
+        composed_part_titles: ['Abertura', 'Fechamento'],
+      },
+    });
+    const composedPage = t.repos.pages.listActive(sessionId)[1]!;
+    const laterPage = t.repos.pages.append(sessionId, {
+      player_instruction: 'Depois',
+      generated_text: 'Página posterior intacta.',
+    });
+
+    const parts = t.repos.pages.listParts(composedPage.id);
+    expect(parts).toHaveLength(2);
+    const longEdited = 'Texto longo editado na sub-parte 2. '.repeat(700); // > 20.000 caracteres
+
+    const editRes = await t.app.inject({
+      method: 'PUT',
+      url: `/api/narrative/pages/${composedPage.id}/parts`,
+      payload: { parts: [{ id: parts[1]!.id, generated_text: longEdited }] },
+    });
+    expect(editRes.statusCode).toBe(200);
+    expect(editRes.json().page.generated_text).toBe(`Parte 1 original.\n\n${longEdited.trim()}`);
+    expect(t.repos.pages.get(laterPage.id)!.generated_text).toBe('Página posterior intacta.');
+  });
+
+  it('regeneração em cascata (start_part_index: 2) preserva Parte 1, re-gera 2..3, descarta páginas posteriores e é atômica', async () => {
+    t.gateway.queue(narratorJson('Texto P1.'));
+    t.gateway.queue(narratorJson('Texto P2 antigo.'));
+    t.gateway.queue(narratorJson('Texto P3 antigo.'));
+    await t.app.inject({
+      method: 'POST',
+      url: `/api/sessions/${sessionId}/narrative/next`,
+      payload: {
+        player_instruction: 'Prompt de 3 partes.',
+        composed_shared_context: 'Contexto fixo.',
+        composed_parts: ['Sub 1', 'Sub 2', 'Sub 3'],
+        composed_part_titles: ['P1', 'P2', 'P3'],
+      },
+    });
+    const composedPage = t.repos.pages.listActive(sessionId)[1]!;
+    t.repos.pages.append(sessionId, { player_instruction: 'Pág 3', generated_text: 'Será descartada.' });
+    t.gateway.requests.length = 0;
+
+    // Sem confirm_truncate -> 409
+    const blocked = await t.app.inject({
+      method: 'POST',
+      url: `/api/narrative/pages/${composedPage.id}/regenerate`,
+      payload: {
+        player_instruction: 'Prompt de 3 partes.',
+        composed_shared_context: 'Contexto fixo.',
+        composed_parts: ['Sub 1', 'Sub 2 editado', 'Sub 3'],
+        start_part_index: 2,
+      },
+    });
+    expect(blocked.statusCode).toBe(409);
+
+    // Falha na Parte 3 -> nada muda (atomicidade)
+    t.gateway.queue(narratorJson('Texto P2 novo.'));
+    t.gateway.queue('json quebrado');
+    const failed = await t.app.inject({
+      method: 'POST',
+      url: `/api/narrative/pages/${composedPage.id}/regenerate`,
+      payload: {
+        player_instruction: 'Prompt de 3 partes.',
+        confirm_truncate: true,
+        composed_shared_context: 'Contexto fixo.',
+        composed_parts: ['Sub 1', 'Sub 2 editado', 'Sub 3'],
+        start_part_index: 2,
+      },
+    });
+    expect(parseSse(failed.body).some((e) => e.event === 'error')).toBe(true);
+    expect(t.repos.pages.listActive(sessionId)).toHaveLength(3); // página posterior preservada
+    expect(t.repos.pages.listParts(composedPage.id)[1]!.generated_text).toBe('Texto P2 antigo.');
+
+    // Cascata bem-sucedida a partir da Parte 2 -> apenas 2 chamadas de IA (Partes 2 e 3)
+    t.gateway.requests.length = 0;
+    t.gateway.queue(narratorJson('Texto P2 novo.'));
+    t.gateway.queue(narratorJson('Texto P3 novo.'));
+    const ok = await t.app.inject({
+      method: 'POST',
+      url: `/api/narrative/pages/${composedPage.id}/regenerate`,
+      payload: {
+        player_instruction: 'Prompt de 3 partes.',
+        confirm_truncate: true,
+        composed_shared_context: 'Contexto fixo.',
+        composed_parts: ['Sub 1', 'Sub 2 editado', 'Sub 3'],
+        composed_part_titles: ['P1', 'P2', 'P3'],
+        start_part_index: 2,
+      },
+    });
+    expect(ok.statusCode).toBe(200);
+    expect(t.gateway.requests).toHaveLength(2);
+    expect(t.gateway.requests[0]!.userText).toContain('Texto P1.');
+    expect(t.gateway.requests[0]!.userText).toContain('Sub 2 editado');
+    expect(t.gateway.requests[1]!.userText).toContain('Texto P2 novo.');
+
+    expect(t.repos.pages.listActive(sessionId)).toHaveLength(2); // página posterior descartada
+    expect(t.repos.pages.get(composedPage.id)!.generated_text).toBe('Texto P1.\n\nTexto P2 novo.\n\nTexto P3 novo.');
+    expect(t.repos.pages.listParts(composedPage.id).map((p) => p.generated_text)).toEqual([
+      'Texto P1.',
+      'Texto P2 novo.',
+      'Texto P3 novo.',
+    ]);
+
+    // Remoção pura da Parte 3 (start_part_index = 3 com 2 partes) -> 0 chamadas de IA
+    t.gateway.requests.length = 0;
+    const trunc = await t.app.inject({
+      method: 'POST',
+      url: `/api/narrative/pages/${composedPage.id}/regenerate`,
+      payload: {
+        player_instruction: 'Prompt de 3 partes.',
+        composed_shared_context: 'Contexto fixo.',
+        composed_parts: ['Sub 1', 'Sub 2 editado'],
+        start_part_index: 3,
+      },
+    });
+    expect(trunc.statusCode).toBe(200);
+    expect(t.gateway.requests).toHaveLength(0);
+    expect(t.repos.pages.get(composedPage.id)!.parts_count).toBe(2);
+    expect(t.repos.pages.get(composedPage.id)!.generated_text).toBe('Texto P1.\n\nTexto P2 novo.');
+
+    // Re-gerar como página normal (sem composed_parts) limpa as sub-partes
+    t.gateway.queue(narratorJson('Página simples única.'));
+    await t.app.inject({
+      method: 'POST',
+      url: `/api/narrative/pages/${composedPage.id}/regenerate`,
+      payload: { player_instruction: 'Reescreva tudo junto.' },
+    });
+    const plain = t.repos.pages.get(composedPage.id)!;
+    expect(plain.parts_count).toBe(0);
+    expect(plain.shared_context).toBe('');
+    expect(t.repos.pages.listParts(composedPage.id)).toHaveLength(0);
   });
 });

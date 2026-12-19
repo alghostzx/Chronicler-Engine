@@ -1055,11 +1055,53 @@ describe('UI — sessão', () => {
     expect(part1Ta.value).toBe('Sub-prompt do dia 1.');
     type(part1Ta, 'Sub-prompt do dia 1 editado.');
 
-    // Confirma narração composta (2 partes -> 1 página concatenada)
+    // Confirma narração composta (2 partes -> 1 página concatenada com partes persistidas)
     gateway.queue(narratorJson('Prosa rica do Dia 1.'));
     gateway.queue(narratorJson('Prosa rica do Dia 2.'));
     click(button(/Narrar página composta \(2 partes\)/)!);
     await waitFor(() => text().includes('Prosa rica do Dia 1.') && text().includes('Prosa rica do Dia 2.') && !button('Narrando…'), 'página composta renderizada');
     expect(document.querySelectorAll('section.page-card')).toHaveLength(1);
+
+    // Clicar em "Editar" abre o modal acordeão "Editar texto por partes"
+    const editBtn = document.querySelector<HTMLButtonElement>('section.page-card button[aria-label="Editar texto da página"]')!;
+    click(editBtn);
+    const toggle2 = await waitFor(
+      () => document.querySelector<HTMLButtonElement>('[data-edit-part-toggle="2"]'),
+      'acordeão da Parte 2 no modal Editar',
+    );
+    click(toggle2);
+    const editPart2Ta = await waitFor(
+      () => document.querySelector<HTMLTextAreaElement>('[data-edit-part-text="2"]'),
+      'textarea da Parte 2',
+    );
+    type(editPart2Ta, 'Prosa rica do Dia 2 revisada na unha.');
+    click(document.querySelector<HTMLButtonElement>('[data-edit-parts-save]')!);
+    await waitFor(() => text().includes('Prosa rica do Dia 2 revisada na unha.'), 'texto da Parte 2 atualizado no Tome');
+
+    // Clicar em "Prompt de Origem" abre o modal com 2 abas (Prompt Original e Sub-prompts)
+    const promptBtn = document.querySelector<HTMLButtonElement>('section.page-card button[aria-label="Editar prompt e re-gerar"]')!;
+    click(promptBtn);
+    const subTab = await waitFor(
+      () => document.querySelector<HTMLButtonElement>('[data-prompt-tab="parts"]'),
+      'aba Sub-prompts no modal Prompt de Origem',
+    );
+    click(subTab);
+    const sub2Ta = await waitFor(
+      () => byLabel('Sub-prompt da Parte 2') as HTMLTextAreaElement | null,
+      'sub-prompt da Parte 2 na aba Sub-prompts',
+    );
+    type(sub2Ta, 'Sub-prompt do dia 2 modificado.');
+    const cascadeBtn = document.querySelector<HTMLButtonElement>('[data-cascade-confirm]')!;
+    expect(cascadeBtn.textContent).toContain('Re-gerar a partir da Parte 2 (1 parte)');
+
+    // Confirma cascata -> só chama IA para a Parte 2, preservando a Parte 1
+    gateway.requests.length = 0;
+    gateway.queue(narratorJson('Prosa nova da Parte 2 via cascata.'));
+    click(cascadeBtn);
+    await waitFor(
+      () => text().includes('Prosa rica do Dia 1.') && text().includes('Prosa nova da Parte 2 via cascata.') && !button('Narrando…'),
+      'página composta atualizada via cascata',
+    );
+    expect(gateway.requests).toHaveLength(1);
   });
 });

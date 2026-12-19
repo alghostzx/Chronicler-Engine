@@ -64,8 +64,29 @@ export interface Page {
   is_archived: boolean;
   /** Narração em áudio (null = ainda não gerada). Vem do servidor; os controles de áudio a mantêm atualizada. */
   audio?: AudioInfo | null;
+  /** Contexto compartilhado de página composta (vazio em páginas normais). */
+  shared_context?: string;
+  /** Quantidade de sub-partes persistidas (0 em páginas normais). */
+  parts_count?: number;
   created_at: string;
   updated_at: string;
+}
+
+export interface PagePart {
+  id: string;
+  page_id: string;
+  part_index: number;
+  title: string;
+  prompt: string;
+  generated_text: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PagePartsResponse {
+  page_id: string;
+  shared_context: string;
+  parts: PagePart[];
 }
 
 export interface Archive {

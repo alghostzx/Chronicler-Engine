@@ -33,6 +33,21 @@ export interface Page {
   npc_name: string | null;
   /** Página de diálogo que ainda guarda a transcrição crua (`**Nome:** fala`): pode ser narrada depois. */
   raw_dialogue: boolean;
+  /** Contexto compartilhado de uma página composta (vazio para páginas simples). */
+  shared_context: string;
+  /** Quantidade de sub-partes salvas em `narrative_page_parts` (0 para páginas simples). */
+  parts_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PagePart {
+  id: string;
+  page_id: string;
+  part_index: number;
+  title: string;
+  prompt: string;
+  generated_text: string;
   created_at: string;
   updated_at: string;
 }
