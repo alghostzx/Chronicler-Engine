@@ -191,12 +191,47 @@ export interface TokenInfo {
   state: HpState;
 }
 
+export type ActiveJobKind =
+  | 'narrative_next'
+  | 'narrative_regenerate'
+  | 'narrative_composed'
+  | 'dialogue_conclude'
+  | 'dialogue_narrate'
+  | 'dialogue_message'
+  | 'dialogue_prepare_brains'
+  | 'decompose'
+  | 'compaction_preview';
+
+export interface ActiveJobSnapshot {
+  id: string;
+  kind: ActiveJobKind;
+  status: 'running' | 'completed' | 'error' | 'cancelled';
+  model: string | null;
+  text: string;
+  status_event: Record<string, unknown> | null;
+  meta: {
+    replace_id?: string;
+    keep_later?: boolean;
+    dialogue_id?: string;
+    player_instruction?: string;
+    before_page_id?: string;
+    later_count?: number;
+    target_parts?: number;
+    guidance?: string;
+    covered_page_end_index?: number;
+  };
+  result?: unknown;
+  error?: string;
+  created_at: number;
+}
+
 export interface SessionDetail {
   session: Session;
   pages: Page[];
   archives: Archive[];
   archived_pages?: ArchivedPageSummary[];
   active_dialogue: Dialogue | null;
+  active_job?: ActiveJobSnapshot | null;
   tts_enabled?: boolean;
   /** Percentual de HP restante para exibir alerta persistente na Doca (0 = desligado, padrão 20). */
   hp_alert_percent?: number;
@@ -275,31 +310,18 @@ export interface TurnHandlers {
   /** O Narrador está refazendo a página de diálogo (falas alteradas); `attempt` é a nova tentativa. */
   onRetry?(attempt: number, of: number): void;
   onDialogueTrigger?(dialogue: { dialogue_id: string; npc_name: string }): void;
+  /** Resultado final de jobs de modal (`decompose`, `compaction_preview`). */
+  onResult?(result: unknown): void;
+  /** Job cancelado explicitamente pelo usuário no servidor. */
+  onCancelled?(): void;
   onError?(message: string): void;
 }
 
-/**
- * POST com resposta SSE. Resolve ao encerrar o stream; erros HTTP anteriores à abertura do stream
- * viram `ApiError` (ex.: 409 `missing_api_key`, `truncation_required`).
- */
-export async function streamTurn(
-  url: string,
-  body: unknown,
+async function consumeTurnStream(
+  res: Response,
   handlers: TurnHandlers,
   signal?: AbortSignal,
-): Promise<{ ok: boolean }> {
-  let res: Response;
-  try {
-    res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
-      body: JSON.stringify(body ?? {}),
-      signal,
-    });
-  } catch (err) {
-    if (signal?.aborted) return { ok: false };
-    throw new ApiError('Não foi possível contatar o servidor.', 0);
-  }
+): Promise<{ ok: boolean; cancelled: boolean }> {
   if (!res.ok) throw await toApiError(res);
   if (!res.body) throw new ApiError('Resposta sem corpo.', res.status);
 
@@ -308,6 +330,7 @@ export async function streamTurn(
   const reader = res.body.getReader();
   let ok = false;
   let sawError = false;
+  let sawCancelled = false;
 
   const dispatch = (event: string, data: unknown) => {
     const d = (data ?? {}) as Record<string, unknown>;
@@ -344,12 +367,19 @@ export async function streamTurn(
       case 'dialogue_trigger':
         handlers.onDialogueTrigger?.({ dialogue_id: String(d.dialogue_id), npc_name: String(d.npc_name) });
         break;
+      case 'result':
+        handlers.onResult?.(data);
+        break;
+      case 'cancelled':
+        sawCancelled = true;
+        handlers.onCancelled?.();
+        break;
       case 'error':
         sawError = true;
         handlers.onError?.(String(d.message ?? 'Falha na geração.'));
         break;
       case 'done':
-        ok = !sawError;
+        ok = !sawError && !sawCancelled;
         break;
     }
   };
@@ -360,12 +390,67 @@ export async function streamTurn(
       if (done) break;
       for (const m of parser.feed(decoder.decode(value, { stream: true }))) dispatch(m.event, m.data);
     }
-  } catch (err) {
-    if (!signal?.aborted && !sawError) handlers.onError?.('A conexão com o servidor foi interrompida.');
-    return { ok: false };
+  } catch {
+    if (!signal?.aborted && !sawError && !sawCancelled) handlers.onError?.('A conexão com o servidor foi interrompida.');
+    return { ok: false, cancelled: sawCancelled };
   }
-  if (!ok && !sawError && !signal?.aborted) handlers.onError?.('A geração terminou sem resposta.');
-  return { ok };
+  if (!ok && !sawError && !sawCancelled && !signal?.aborted) handlers.onError?.('A geração terminou sem resposta.');
+  return { ok, cancelled: sawCancelled };
+}
+
+/**
+ * POST com resposta SSE. Resolve ao encerrar o stream; erros HTTP anteriores à abertura do stream
+ * viram `ApiError` (ex.: 409 `missing_api_key`, `truncation_required`).
+ */
+export async function streamTurn(
+  url: string,
+  body: unknown,
+  handlers: TurnHandlers,
+  signal?: AbortSignal,
+): Promise<{ ok: boolean; cancelled: boolean }> {
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+      body: JSON.stringify(body ?? {}),
+      signal,
+    });
+  } catch {
+    if (signal?.aborted) return { ok: false, cancelled: false };
+    throw new ApiError('Não foi possível contatar o servidor.', 0);
+  }
+  return consumeTurnStream(res, handlers, signal);
+}
+
+/** Reconecta via SSE ao job assíncrono em andamento na sessão (`GET /api/sessions/:id/active-job/stream`). */
+export async function streamActiveJob(
+  sessionId: string,
+  handlers: TurnHandlers,
+  signal?: AbortSignal,
+): Promise<{ ok: boolean; cancelled: boolean }> {
+  let res: Response;
+  try {
+    res = await fetch(`/api/sessions/${sessionId}/active-job/stream`, {
+      method: 'GET',
+      headers: { Accept: 'text/event-stream' },
+      signal,
+    });
+  } catch {
+    if (signal?.aborted) return { ok: false, cancelled: false };
+    throw new ApiError('Não foi possível reconectar ao servidor.', 0);
+  }
+  return consumeTurnStream(res, handlers, signal);
+}
+
+/** Cancela explicitamente o job assíncrono em andamento na sessão (1 clique). */
+export function cancelActiveJob(sessionId: string): Promise<{ cancelled: boolean }> {
+  return api<{ cancelled: boolean }>('POST', `/api/sessions/${sessionId}/active-job/cancel`, {});
+}
+
+/** Dispensa um resultado pronto de modal ou erro retido no servidor. */
+export function dismissActiveJob(sessionId: string): Promise<{ dismissed: boolean }> {
+  return api<{ dismissed: boolean }>('DELETE', `/api/sessions/${sessionId}/active-job`);
 }
 
 export interface DialogueRoundHandlers {

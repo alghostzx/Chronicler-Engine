@@ -87,15 +87,30 @@ export function registerNarrativeRoutes(app: FastifyInstance, ctx: AppContext): 
         targetParts: req.body.target_parts,
       });
 
-      let raw = '';
-      try {
-        for await (const fragment of gateway.streamGenerate(generateReq)) raw += fragment;
-        return parseDecomposeResponse(raw);
-      } catch (err) {
-        if (err instanceof HttpError) throw err;
-        req.log.error({ err }, 'Falha ao decompor prompt longo');
-        throw new HttpError(502, friendlyError(err).replace('narrativa', 'decomposição do prompt'));
-      }
+      const job = turns.jobs.start(session.id, 'decompose', {
+        retainOnComplete: true,
+        meta: {
+          player_instruction: instruction,
+          ...(req.body.before_page_id ? { before_page_id: req.body.before_page_id } : {}),
+          ...(req.body.target_parts !== undefined ? { target_parts: req.body.target_parts } : {}),
+          ...(req.body.guidance?.trim() ? { guidance: req.body.guidance.trim() } : {}),
+        },
+        formatError: (err) => {
+          req.log.error({ err }, 'Falha ao decompor prompt longo');
+          return friendlyError(err).replace('narrativa', 'decomposição do prompt');
+        },
+        run: async (handle) => {
+          handle.emit('start', { model, job_id: handle.id, kind: handle.kind });
+          let raw = '';
+          for await (const fragment of gateway.streamGenerate({ ...generateReq, signal: handle.signal })) {
+            raw += fragment;
+          }
+          const result = parseDecomposeResponse(raw);
+          return { result };
+        },
+      });
+
+      return turns.jobs.waitForResult(job);
     },
   );
 
@@ -114,74 +129,73 @@ export function registerNarrativeRoutes(app: FastifyInstance, ctx: AppContext): 
     async (req, reply) => {
       const session = getSession(req.params.id);
       checkNoActiveDialogue(session.id);
-      await turns.withClaim(session.id, async () => {
-        const instruction = req.body.player_instruction;
-        const composedParts = req.body.composed_parts?.map((p) => p.trim()).filter((p) => p.length > 0);
-        if (req.body.composed_parts && (!composedParts || composedParts.length < 2)) {
-          throw new HttpError(400, 'Informe ao menos 2 partes não vazias para a página composta.');
-        }
+      const instruction = req.body.player_instruction;
+      const composedParts = req.body.composed_parts?.map((p) => p.trim()).filter((p) => p.length > 0);
+      if (req.body.composed_parts && (!composedParts || composedParts.length < 2)) {
+        throw new HttpError(400, 'Informe ao menos 2 partes não vazias para a página composta.');
+      }
 
-        const precedingPages = repos.pages.listActive(session.id);
-        const archives = repos.archives.list(session.id);
-        const sharedContext = (req.body.composed_shared_context ?? '').trim();
-        const partTitles = req.body.composed_part_titles ?? [];
+      const precedingPages = repos.pages.listActive(session.id);
+      const archives = repos.archives.list(session.id);
+      const sharedContext = (req.body.composed_shared_context ?? '').trim();
+      const partTitles = req.body.composed_part_titles ?? [];
 
-        if (composedParts) {
-          await turns.runComposed(req, reply, {
-            session,
-            archives,
-            precedingPages,
-            parts: composedParts,
-            sharedContext,
-            persist: (result, model, generatedParts) =>
-              repos.transaction(() => {
-                const inserted = repos.pages.append(session.id, {
-                  player_instruction: instruction,
-                  generated_text: result.narrative_text,
-                  model_identifier: model,
-                  shared_context: sharedContext,
-                });
-                repos.pages.replaceParts(
-                  inserted.id,
-                  sharedContext,
-                  composedParts.map((prompt, idx) => ({
-                    title: (partTitles[idx] ?? '').trim() || `Parte ${idx + 1}`,
-                    prompt,
-                    generated_text: generatedParts[idx] ?? '',
-                  })),
-                );
-                const page = repos.pages.get(inserted.id)!;
-                const dialogue = turns.maybeCreateDialogue(session.id, result);
-                repos.sessions.setDraftPrompt(session.id, '');
-                repos.sessions.touch(session.id);
-                return { page, discarded: 0, dialogue };
-              }),
-          });
-          return;
-        }
-
-        await turns.run(req, reply, {
+      if (composedParts) {
+        await turns.runComposed(req, reply, {
           session,
+          archives,
           precedingPages,
-          request: buildNarratorRequest({
-            session,
-            archives,
-            precedingPages,
-            playerInstruction: instruction,
-          }),
-          persist: (result, model) =>
+          parts: composedParts,
+          sharedContext,
+          persist: (result, model, generatedParts) =>
             repos.transaction(() => {
-              const page = repos.pages.append(session.id, {
+              const inserted = repos.pages.append(session.id, {
                 player_instruction: instruction,
                 generated_text: result.narrative_text,
                 model_identifier: model,
+                shared_context: sharedContext,
               });
+              repos.pages.replaceParts(
+                inserted.id,
+                sharedContext,
+                composedParts.map((prompt, idx) => ({
+                  title: (partTitles[idx] ?? '').trim() || `Parte ${idx + 1}`,
+                  prompt,
+                  generated_text: generatedParts[idx] ?? '',
+                })),
+              );
+              const page = repos.pages.get(inserted.id)!;
               const dialogue = turns.maybeCreateDialogue(session.id, result);
               repos.sessions.setDraftPrompt(session.id, '');
               repos.sessions.touch(session.id);
               return { page, discarded: 0, dialogue };
             }),
         });
+        return;
+      }
+
+      await turns.run(req, reply, {
+        session,
+        precedingPages,
+        kind: 'narrative_next',
+        request: buildNarratorRequest({
+          session,
+          archives,
+          precedingPages,
+          playerInstruction: instruction,
+        }),
+        persist: (result, model) =>
+          repos.transaction(() => {
+            const page = repos.pages.append(session.id, {
+              player_instruction: instruction,
+              generated_text: result.narrative_text,
+              model_identifier: model,
+            });
+            const dialogue = turns.maybeCreateDialogue(session.id, result);
+            repos.sessions.setDraftPrompt(session.id, '');
+            repos.sessions.touch(session.id);
+            return { page, discarded: 0, dialogue };
+          }),
       });
     },
   );
@@ -318,99 +332,62 @@ export function registerNarrativeRoutes(app: FastifyInstance, ctx: AppContext): 
           pages_to_discard: following.length,
         });
       }
-      await turns.withClaim(session.id, async () => {
-        const instruction = req.body.player_instruction;
-        const composedParts = req.body.composed_parts?.map((p) => p.trim()).filter((p) => p.length > 0);
-        if (req.body.composed_parts && (!composedParts || composedParts.length < 2)) {
-          throw new HttpError(400, 'Informe ao menos 2 partes não vazias para a página composta.');
+      const instruction = req.body.player_instruction;
+      const composedParts = req.body.composed_parts?.map((p) => p.trim()).filter((p) => p.length > 0);
+      if (req.body.composed_parts && (!composedParts || composedParts.length < 2)) {
+        throw new HttpError(400, 'Informe ao menos 2 partes não vazias para a página composta.');
+      }
+
+      const precedingPages = active.filter((b) => b.order_index < page.order_index);
+      const archives = repos.archives.list(session.id);
+      const sharedContext = (req.body.composed_shared_context ?? '').trim();
+      const partTitles = req.body.composed_part_titles ?? [];
+
+      if (composedParts) {
+        const startPartIndex = req.body.start_part_index ?? 1;
+        if (startPartIndex > composedParts.length + 1) {
+          throw new HttpError(400, 'Índice inicial de cascata inválido para a quantidade de partes informada.');
+        }
+        let preservedParts: string[] = [];
+        if (startPartIndex > 1) {
+          const existingParts = repos.pages.listParts(page.id);
+          const preserveCount = Math.min(startPartIndex - 1, composedParts.length);
+          if (existingParts.length < preserveCount) {
+            throw new HttpError(
+              400,
+              'A página não possui partes anteriores salvas suficientes para retomar a partir deste índice.',
+            );
+          }
+          preservedParts = existingParts.slice(0, preserveCount).map((p) => p.generated_text);
         }
 
-        const precedingPages = active.filter((b) => b.order_index < page.order_index);
-        const archives = repos.archives.list(session.id);
-        const sharedContext = (req.body.composed_shared_context ?? '').trim();
-        const partTitles = req.body.composed_part_titles ?? [];
-
-        if (composedParts) {
-          const startPartIndex = req.body.start_part_index ?? 1;
-          if (startPartIndex > composedParts.length + 1) {
-            throw new HttpError(400, 'Índice inicial de cascata inválido para a quantidade de partes informada.');
-          }
-          let preservedParts: string[] = [];
-          if (startPartIndex > 1) {
-            const existingParts = repos.pages.listParts(page.id);
-            const preserveCount = Math.min(startPartIndex - 1, composedParts.length);
-            if (existingParts.length < preserveCount) {
-              throw new HttpError(
-                400,
-                'A página não possui partes anteriores salvas suficientes para retomar a partir deste índice.',
-              );
-            }
-            preservedParts = existingParts.slice(0, preserveCount).map((p) => p.generated_text);
-          }
-
-          await turns.runComposed(req, reply, {
-            session,
-            archives,
-            precedingPages,
-            parts: composedParts,
-            sharedContext,
-            preservedParts,
-            persist: (result, model, generatedParts) => {
-              const outcome = repos.transaction(() => {
-                const discarded = repos.pages.deleteAfter(session.id, page.order_index);
-                repos.pages.replaceGeneration(page.id, {
-                  player_instruction: instruction,
-                  generated_text: result.narrative_text,
-                  model_identifier: model,
-                  shared_context: sharedContext,
-                });
-                repos.pages.replaceParts(
-                  page.id,
-                  sharedContext,
-                  composedParts.map((prompt, idx) => ({
-                    title: (partTitles[idx] ?? '').trim() || `Parte ${idx + 1}`,
-                    prompt,
-                    generated_text: generatedParts[idx] ?? '',
-                  })),
-                );
-                const updated = repos.pages.get(page.id)!;
-                repos.audio.delete(page.id);
-                const dialogue = turns.maybeCreateDialogue(session.id, result);
-                repos.sessions.touch(session.id);
-                return { page: updated, discarded, dialogue };
-              });
-              audio.cancelMany([page.id, ...following.map((p) => p.id)]);
-              repos.audio.reclaim();
-              return outcome;
-            },
-          });
-          return;
-        }
-
-        await turns.run(req, reply, {
+        await turns.runComposed(req, reply, {
           session,
+          archives,
           precedingPages,
-          // O corpus de regeneração contém apenas as páginas ativas ANTERIORES a K.
-          request: buildNarratorRequest({
-            session,
-            archives,
-            precedingPages,
-            playerInstruction: instruction,
-          }),
-          // Só chega aqui depois de a IA responder com sucesso: o DELETE e o UPDATE ocorrem
-          // numa única transação, então uma falha de geração nunca apaga dados (docs/narrador.md#regeneração-com-truncamento).
-          persist: (result, model) => {
+          parts: composedParts,
+          sharedContext,
+          preservedParts,
+          meta: { replace_id: page.id },
+          persist: (result, model, generatedParts) => {
             const outcome = repos.transaction(() => {
               const discarded = repos.pages.deleteAfter(session.id, page.order_index);
-              repos.pages.clearParts(page.id);
-              const updated = repos.pages.replaceGeneration(page.id, {
+              repos.pages.replaceGeneration(page.id, {
                 player_instruction: instruction,
                 generated_text: result.narrative_text,
                 model_identifier: model,
-                shared_context: '',
-              })!;
-              // Páginas posteriores caem por CASCADE; esta continua (mesmo id), então o áudio
-              // dela é apagado explicitamente.
+                shared_context: sharedContext,
+              });
+              repos.pages.replaceParts(
+                page.id,
+                sharedContext,
+                composedParts.map((prompt, idx) => ({
+                  title: (partTitles[idx] ?? '').trim() || `Parte ${idx + 1}`,
+                  prompt,
+                  generated_text: generatedParts[idx] ?? '',
+                })),
+              );
+              const updated = repos.pages.get(page.id)!;
               repos.audio.delete(page.id);
               const dialogue = turns.maybeCreateDialogue(session.id, result);
               repos.sessions.touch(session.id);
@@ -421,6 +398,44 @@ export function registerNarrativeRoutes(app: FastifyInstance, ctx: AppContext): 
             return outcome;
           },
         });
+        return;
+      }
+
+      await turns.run(req, reply, {
+        session,
+        precedingPages,
+        kind: 'narrative_regenerate',
+        meta: { replace_id: page.id },
+        // O corpus de regeneração contém apenas as páginas ativas ANTERIORES a K.
+        request: buildNarratorRequest({
+          session,
+          archives,
+          precedingPages,
+          playerInstruction: instruction,
+        }),
+        // Só chega aqui depois de a IA responder com sucesso: o DELETE e o UPDATE ocorrem
+        // numa única transação, então uma falha de geração nunca apaga dados (docs/narrador.md#regeneração-com-truncamento).
+        persist: (result, model) => {
+          const outcome = repos.transaction(() => {
+            const discarded = repos.pages.deleteAfter(session.id, page.order_index);
+            repos.pages.clearParts(page.id);
+            const updated = repos.pages.replaceGeneration(page.id, {
+              player_instruction: instruction,
+              generated_text: result.narrative_text,
+              model_identifier: model,
+              shared_context: '',
+            })!;
+            // Páginas posteriores caem por CASCADE; esta continua (mesmo id), então o áudio
+            // dela é apagado explicitamente.
+            repos.audio.delete(page.id);
+            const dialogue = turns.maybeCreateDialogue(session.id, result);
+            repos.sessions.touch(session.id);
+            return { page: updated, discarded, dialogue };
+          });
+          audio.cancelMany([page.id, ...following.map((p) => p.id)]);
+          repos.audio.reclaim();
+          return outcome;
+        },
       });
     },
   );
@@ -441,31 +456,31 @@ export function registerNarrativeRoutes(app: FastifyInstance, ctx: AppContext): 
       }
       const session = getSession(page.session_id);
       checkNoActiveDialogue(session.id);
-      await turns.withClaim(session.id, async () => {
-        const rawTranscript = page.generated_text;
-        await turns.runDialoguePage(req, reply, {
-          session,
-          rawTranscript,
-          // O contexto é a história até a página (as seguintes continuam como estão, sem entrar no pedido).
-          precedingPages: repos.pages.listActive(session.id).filter((p) => p.order_index < page.order_index),
-          fallbackToRaw: false,
-          persist: (text, model) => {
-            const outcome = repos.transaction(() => {
-              const updated = repos.pages.replaceGeneration(page.id, {
-                player_instruction: rawTranscript,
-                generated_text: text,
-                model_identifier: model,
-                raw_dialogue: false,
-              })!;
-              repos.audio.delete(page.id); // o áudio lia a transcrição crua
-              repos.sessions.touch(session.id);
-              return { page: updated, discarded: 0, narration: 'narrated' as const };
-            });
-            audio.cancelMany([page.id]);
-            repos.audio.reclaim();
-            return outcome;
-          },
-        });
+      const rawTranscript = page.generated_text;
+      await turns.runDialoguePage(req, reply, {
+        session,
+        rawTranscript,
+        kind: 'dialogue_narrate',
+        meta: { replace_id: page.id, keep_later: true },
+        // O contexto é a história até a página (as seguintes continuam como estão, sem entrar no pedido).
+        precedingPages: repos.pages.listActive(session.id).filter((p) => p.order_index < page.order_index),
+        fallbackToRaw: false,
+        persist: (text, model) => {
+          const outcome = repos.transaction(() => {
+            const updated = repos.pages.replaceGeneration(page.id, {
+              player_instruction: rawTranscript,
+              generated_text: text,
+              model_identifier: model,
+              raw_dialogue: false,
+            })!;
+            repos.audio.delete(page.id); // o áudio lia a transcrição crua
+            repos.sessions.touch(session.id);
+            return { page: updated, discarded: 0, narration: 'narrated' as const };
+          });
+          audio.cancelMany([page.id]);
+          repos.audio.reclaim();
+          return outcome;
+        },
       });
     },
   );

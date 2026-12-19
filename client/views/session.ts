@@ -1,8 +1,13 @@
 import {
   api,
   ApiError,
+  cancelActiveJob,
+  dismissActiveJob,
+  streamActiveJob,
   streamDialogueRound,
   streamTurn,
+  type ActiveJobSnapshot,
+  type CompactionPreview,
   type Page,
   type Dialogue,
   type DialogueMessage,
@@ -36,7 +41,7 @@ import { pageCard, pageHeader } from '../pageCard';
 import { openCompaction } from './compaction';
 import { createDrawer } from './drawer';
 import { openComposedPromptModal, openEditPartsModal } from './session/composedPartsModals';
-import { openDecomposeModal } from './session/decomposeModal';
+import { openDecomposeModal, type DecomposePlan } from './session/decomposeModal';
 import { renderDialogueCard } from './session/dialogueCard';
 import { createDraftStatusWidget, renderDockView } from './session/dock';
 import { openExportModal, openRegenerateModal } from './session/modals';
@@ -274,6 +279,18 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
       ? h('div', { class: 'prose-tome', 'aria-live': 'polite' }, ...paragraphs(ghost?.text ?? '').map((p) => h('p', null, p)))
       : h('div', { class: 'cursor-blink whitespace-pre-wrap leading-8', 'aria-live': 'polite' }, ghost?.text ?? '');
     ghostStatusEl = h('span', null, ghost?.status ?? 'Escrevendo a página…');
+    const cancelJobBtn = h(
+      'button',
+      {
+        class: 'btn btn-danger ml-auto px-2.5 py-0.5 text-xs',
+        type: 'button',
+        'data-cancel-job': 'true',
+        onClick: () => {
+          void cancelActiveJob(sessionId).catch(() => undefined);
+        },
+      },
+      'Cancelar',
+    );
     return h(
       'section',
       { class: 'page-card is-ghost', 'aria-label': preparing ? 'Página concluída, preparando diálogo' : 'Página sendo escrita' },
@@ -288,6 +305,7 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
         },
         icon('loader', 14),
         ghostStatusEl,
+        cancelJobBtn,
       ),
     );
   }
@@ -781,6 +799,7 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
           onDialogueTrigger: () => {
             newDialogue = true;
           },
+          onCancelled: () => toast('Geração cancelada.', 'info'),
           onError: (message) => toast(message, 'error'),
         },
         controller.signal,
@@ -1044,11 +1063,214 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
     }
   }
 
+  /** Retoma automaticamente um job assíncrono em andamento ou concluído no servidor após F5 / troca de dispositivo. */
+  async function resumeActiveJob(job: ActiveJobSnapshot): Promise<void> {
+    if (job.status === 'error') {
+      toast(job.error ?? 'A geração anterior falhou.', 'error');
+      void dismissActiveJob(sessionId).catch(() => undefined);
+      return;
+    }
+
+    if (job.kind === 'decompose') {
+      const instruction = job.meta.player_instruction ?? draftSync.value.trim();
+      const beforePageId = job.meta.before_page_id;
+      const targetPage = beforePageId ? detail.pages.find((p) => p.id === beforePageId) : undefined;
+      const laterCount = targetPage
+        ? detail.pages.filter((p) => p.order_index > targetPage.order_index).length
+        : 0;
+      openDecomposeModal({
+        sessionId,
+        playerInstruction: instruction,
+        beforePageId,
+        laterCount,
+        initialPlan: job.status === 'completed' ? (job.result as DecomposePlan) : undefined,
+        initialRunning: job.status === 'running',
+        initialTargetParts: job.meta.target_parts,
+        initialGuidance: job.meta.guidance,
+        onConfirm: async ({ parts, partTitles, sharedContext }) => {
+          if (beforePageId) {
+            void runTurn(
+              `/api/narrative/pages/${beforePageId}/regenerate`,
+              {
+                player_instruction: instruction,
+                confirm_truncate: laterCount > 0,
+                composed_parts: parts,
+                composed_part_titles: partTitles,
+                ...(sharedContext ? { composed_shared_context: sharedContext } : {}),
+              },
+              beforePageId,
+            );
+            return;
+          }
+          narrativeInFlight = true;
+          const ok = await runTurn(`/api/sessions/${sessionId}/narrative/next`, {
+            player_instruction: instruction,
+            composed_parts: parts,
+            composed_part_titles: partTitles,
+            ...(sharedContext ? { composed_shared_context: sharedContext } : {}),
+          });
+          narrativeInFlight = false;
+          if (ok) draftSync.clearConfirmed();
+          else restorePulse = true;
+          if (!disposed) renderDock();
+        },
+      });
+      return;
+    }
+
+    if (job.kind === 'compaction_preview') {
+      const ok = await openCompaction(sessionId, detail.pages, detail.archives.length + 1, {
+        initialPreview: job.status === 'completed' ? (job.result as CompactionPreview) : undefined,
+        initialRunning: job.status === 'running',
+        coveredPageEndIndex: job.meta.covered_page_end_index,
+      });
+      if (ok && !disposed) {
+        await reloadDetail();
+        renderTome(true);
+        renderDock();
+        void refreshTokens();
+      }
+      return;
+    }
+
+    if (job.status !== 'running') return;
+
+    if (job.kind === 'dialogue_message' || job.kind === 'dialogue_prepare_brains') {
+      if (dlg) {
+        dlg.waiting = true;
+        renderTome(true);
+        renderDock();
+      }
+      controller = new AbortController();
+      try {
+        await streamActiveJob(
+          sessionId,
+          {
+            onStatus: (st) => {
+              if (dlg && st.npc_name) {
+                dlg.respondingNpc = st.npc_name;
+                dlg.respondingIndex = st.index;
+                dlg.respondingTotal = st.total;
+                renderTome(false);
+              }
+            },
+            onCancelled: () => toast('Operação cancelada.', 'info'),
+            onError: (msg) => toast(msg, 'error'),
+          },
+          controller.signal,
+        );
+      } catch {
+        /* tratado via reload */
+      }
+      controller = null;
+      if (disposed) return;
+      await loadDialogue();
+      if (dlg) {
+        dlg.waiting = false;
+        dlg.respondingNpc = null;
+      }
+      renderTome(true);
+      renderDock();
+      return;
+    }
+
+    // Turnos do Narrador (narrative_next, narrative_regenerate, narrative_composed, dialogue_conclude, dialogue_narrate)
+    controller = new AbortController();
+    const statusMsg =
+      typeof job.status_event?.message === 'string' && job.status_event.message
+        ? job.status_event.message
+        : job.kind === 'dialogue_conclude' || job.kind === 'dialogue_narrate'
+          ? 'Transformando as falas do diálogo em prosa literária…'
+          : 'Escrevendo a página…';
+    ghost = {
+      text: job.text,
+      status: statusMsg,
+      replaceId: job.meta.replace_id,
+      keepLater: job.meta.keep_later,
+    };
+    ghostTextEl = null;
+    ghostStatusEl = null;
+    narrativeInFlight = job.kind === 'narrative_next' || job.kind === 'narrative_composed';
+    setBusy(true);
+    renderTome(true);
+
+    let gotPage = false;
+    let newDialogue = false;
+    let resetOnReplay = true;
+    try {
+      await streamActiveJob(
+        sessionId,
+        {
+          onStart: () => {
+            if (resetOnReplay && ghost) {
+              resetOnReplay = false;
+              ghost.text = '';
+              if (ghostTextEl) ghostTextEl.textContent = '';
+            }
+          },
+          onChunk: (chunk) => {
+            if (!ghost) return;
+            ghost.text += chunk;
+            const follow = nearBottom();
+            if (ghostTextEl) ghostTextEl.textContent = ghost.text;
+            if (follow) scrollToEnd();
+          },
+          onStatus: (st) => {
+            if (!ghost) return;
+            ghost.status = st.message;
+            if (ghostStatusEl) ghostStatusEl.textContent = st.message;
+          },
+          onRetry: (attempt, of) => {
+            if (ghost) {
+              ghost.text = '';
+              ghost.status = `Reescrevendo a página para preservar as falas (tentativa ${attempt} de ${of})…`;
+            }
+            if (ghostTextEl) ghostTextEl.textContent = '';
+            if (ghostStatusEl && ghost) ghostStatusEl.textContent = ghost.status;
+          },
+          onPage: (_page, _discarded, narration) => {
+            gotPage = true;
+            if (narration === 'fallback') {
+              toast('O Narrador não conseguiu manter as falas intactas; a conversa foi salva como transcrição. Use “Narrar diálogo” na página para tentar de novo.', 'info');
+            }
+          },
+          onDialogueTrigger: () => {
+            newDialogue = true;
+          },
+          onCancelled: () => toast('Geração cancelada.', 'info'),
+          onError: (msg) => toast(msg, 'error'),
+        },
+        controller.signal,
+      );
+    } catch (err) {
+      if (!disposed) toast((err as Error).message, 'error');
+    }
+    controller = null;
+    narrativeInFlight = false;
+    if (disposed) return;
+
+    ghost = null;
+    try {
+      await reloadDetail();
+      if (gotPage && (job.kind === 'narrative_next' || job.kind === 'narrative_composed')) {
+        draftSync.clearConfirmed();
+      }
+      if (newDialogue || dlg || detail.active_dialogue) await loadDialogue();
+    } catch (err) {
+      toast((err as Error).message, 'error');
+    }
+    setBusy(false);
+    renderTome(gotPage);
+    renderDock();
+    if (gotPage) void refreshTokens();
+  }
+
   // --- Início ------------------------------------------------------------------------------------------
   if (detail.active_dialogue) await loadDialogue(); // reconexão pós-reload
   renderTome(true);
   renderDock();
   void refreshTokens(); // evento: abrir a sessão
+  if (detail.active_job) void resumeActiveJob(detail.active_job);
 
   return () => {
     disposed = true;

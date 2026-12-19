@@ -1,4 +1,4 @@
-import { api, ApiError } from '../../api';
+import { api, ApiError, cancelActiveJob, dismissActiveJob, streamActiveJob } from '../../api';
 import { autoGrow, countPages, h, mount, openModal, toast } from '../../dom';
 import { icon } from '../../icons';
 
@@ -19,6 +19,14 @@ export interface DecomposeModalOptions {
   beforePageId?: string;
   /** Quantidade de páginas posteriores que serão descartadas em caso de regeneração intermediária. */
   laterCount?: number;
+  /** Plano já retornado em segundo plano (retomada automática após F5). */
+  initialPlan?: DecomposePlan;
+  /** Indica que uma decomposição já está rodando no servidor (retomada após F5). */
+  initialRunning?: boolean;
+  /** Número de partes previamente selecionado (para restaurar no seletor após F5). */
+  initialTargetParts?: number;
+  /** Orientação previamente digitada (para restaurar após F5). */
+  initialGuidance?: string;
   onConfirm: (result: { parts: string[]; partTitles: string[]; sharedContext: string }) => void;
 }
 
@@ -37,14 +45,24 @@ export function openDecomposeModal(opts: DecomposeModalOptions): void {
 
   let closed = false;
   let busy = false;
-  let sharedContext = '';
-  let parts: DecomposedPart[] = [];
-  let guidanceText = '';
-  let targetPartsValue = ''; // '' = Auto, '2'..'10' = número fixo
+  let hasServerResult = Boolean(opts.initialPlan);
+  let sharedContext = opts.initialPlan?.shared_context ?? '';
+  let parts: DecomposedPart[] = opts.initialPlan
+    ? opts.initialPlan.parts.map((p) => ({ title: p.title, prompt: p.prompt }))
+    : [];
+  let guidanceText = opts.initialGuidance ?? '';
+  let targetPartsValue = opts.initialTargetParts ? String(opts.initialTargetParts) : ''; // '' = Auto, '2'..'10' = número fixo
+  let streamController: AbortController | null = null;
 
   const originalClose = modal.close;
   modal.close = () => {
     closed = true;
+    streamController?.abort();
+    streamController = null;
+    if (hasServerResult) {
+      hasServerResult = false;
+      void dismissActiveJob(sessionId).catch(() => undefined);
+    }
     originalClose();
   };
 
@@ -91,8 +109,20 @@ export function openDecomposeModal(opts: DecomposeModalOptions): void {
       ),
       h(
         'div',
-        { class: 'flex justify-end' },
-        h('button', { class: 'btn', type: 'button', onClick: () => modal.close() }, 'Cancelar'),
+        { class: 'flex justify-end gap-2' },
+        h(
+          'button',
+          {
+            class: 'btn btn-danger',
+            type: 'button',
+            'data-cancel-job': 'true',
+            onClick: () => {
+              void cancelActiveJob(sessionId).catch(() => undefined);
+              modal.close();
+            },
+          },
+          'Cancelar geração',
+        ),
       ),
     );
   }
@@ -350,6 +380,7 @@ export function openDecomposeModal(opts: DecomposeModalOptions): void {
         ...(targetParts !== undefined ? { target_parts: targetParts } : {}),
       });
       if (closed) return;
+      hasServerResult = true;
       sharedContext = res.shared_context;
       parts = res.parts.map((p) => ({ title: p.title, prompt: p.prompt }));
       busy = false;
@@ -370,5 +401,47 @@ export function openDecomposeModal(opts: DecomposeModalOptions): void {
     }
   }
 
-  renderSetup();
+  async function attachRunningDecompose(): Promise<void> {
+    busy = true;
+    renderLoading('Retomando a decomposição do esboço em andamento…');
+    streamController = new AbortController();
+    let gotPlan: DecomposePlan | null = null;
+    try {
+      await streamActiveJob(
+        sessionId,
+        {
+          onResult: (res) => {
+            gotPlan = res as DecomposePlan;
+          },
+          onCancelled: () => {
+            toast('Decomposição cancelada.', 'info');
+          },
+          onError: (msg) => toast(msg, 'error'),
+        },
+        streamController.signal,
+      );
+    } catch (err) {
+      if (!closed) toast((err as Error).message, 'error');
+    }
+    streamController = null;
+    if (closed) return;
+    busy = false;
+    if (gotPlan) {
+      const plan = gotPlan as DecomposePlan;
+      hasServerResult = true;
+      sharedContext = plan.shared_context;
+      parts = plan.parts.map((p) => ({ title: p.title, prompt: p.prompt }));
+      renderPlan();
+    } else {
+      renderSetup();
+    }
+  }
+
+  if (opts.initialPlan) {
+    renderPlan();
+  } else if (opts.initialRunning) {
+    void attachRunningDecompose();
+  } else {
+    renderSetup();
+  }
 }

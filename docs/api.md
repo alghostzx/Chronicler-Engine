@@ -26,7 +26,10 @@ Eventos SSE e o ciclo de geração: [Arquitetura](arquitetura.md#ciclo-de-uma-ge
 | --- | --- |
 | `GET /api/sessions` | `{ sessions }`: as crônicas salvas |
 | `POST /api/sessions` | Cria (`201 { session }`). `title` obrigatório; `system_rules`, `world_context`, `active_theme`, `token_limit` (1.000–10.000.000), `model`, `tts_auto` opcionais |
-| `GET /api/sessions/:id` | `{ session, pages, archives, archived_pages, active_dialogue, tts_enabled, hp_alert_percent }`: páginas ativas já com `audio` (só metadados), o diálogo ativo (com `participants` e seus cérebros), se a narração nativa está habilitada e o limite do alerta de HP |
+| `GET /api/sessions/:id` | `{ session, pages, archives, archived_pages, active_dialogue, active_job, tts_enabled, hp_alert_percent }`: páginas ativas já com `audio` (só metadados), o diálogo ativo (com `participants` e seus cérebros), `active_job` (job assíncrono em andamento ou retido em memória), se a narração nativa está habilitada e o limite do alerta de HP |
+| `GET /api/sessions/:id/active-job/stream` | SSE: reconecta ao job assíncrono em andamento na sessão (reenvia snapshot acumulado `start`/`chunk`/`status` e continua em tempo real até `done`; `404` se não houver job) |
+| `POST /api/sessions/:id/active-job/cancel` | `{ cancelled }`: cancela explicitamente em 1 clique o job em andamento na sessão (atômico, sem gravar nada parcial) |
+| `DELETE /api/sessions/:id/active-job` | `{ dismissed }`: dispensa um resultado pronto de modal (`decompose` / `compaction_preview`) ou erro retido em memória |
 | `PUT /api/sessions/:id/context` | Atualiza os mesmos campos de `POST` (ao menos um) |
 | `PUT /api/sessions/:id/draft` | `{ draft_prompt }` (0–20.000 chars): salva (ou limpa, com `""`) o rascunho de prompt de página nova da Doca, sincronizado entre aparelhos; zerado automaticamente quando `POST /api/sessions/:id/narrative/next` grava uma nova página |
 | `POST /api/sessions/:id/share/enable` | Ativa irreversivelmente o compartilhamento por permalink (`share_enabled = true`) nesta crônica |
