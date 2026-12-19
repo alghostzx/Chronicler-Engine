@@ -13,7 +13,7 @@ import { HttpError, type AppContext } from '../context.js';
 import type { Repositories } from '../db/index.js';
 import { formatParticipantsNames } from '../db/repositories/dialogues.js';
 import type { DialogueMessage, DialogueParticipant, DialogueSession, Page, Session } from '../db/types.js';
-import { openSse } from './sse.js';
+import { JobCancelledError } from './jobManager.js';
 import { friendlyError } from './turnRunner.js';
 
 /** Visão pública do diálogo, incluindo a lista ordenada de NPCs participantes e seus cérebros (`dynamic_system_prompt`). */
@@ -79,175 +79,174 @@ export async function executeDialogueRound(
   session: Session,
 ) {
   const { repos, turns } = ctx;
-  const lockKey = `d:${dialogue.id}`;
   const busyMsg =
     repos.dialogues.listParticipants(dialogue.id).length > 1
       ? 'Aguarde a resposta anterior dos personagens.'
       : 'Aguarde a resposta anterior do NPC.';
 
-  return turns.withClaim(
-    lockKey,
-    async () => {
-      if (turns.isBusy(session.id)) {
-        throw new HttpError(409, 'O diálogo está sendo encerrado.');
+  if (turns.isBusy(session.id)) {
+    throw new HttpError(409, busyMsg);
+  }
+  const gateway = ctx.gatewayProvider();
+  const model = await ctx.models.resolve(session);
+  const retryPending = req.body.retry_pending === true;
+  const passTurn = req.body.pass_turn === true;
+  const message = typeof req.body.message === 'string' ? req.body.message.trim() : '';
+
+  if (retryPending) {
+    if (!dialogue.pending_participant_id) {
+      throw new HttpError(409, 'Não há turno pendente para tentar novamente.');
+    }
+  } else if (!passTurn && message.length === 0) {
+    throw new HttpError(400, 'A mensagem não pode ser vazia.');
+  }
+
+  const participants = repos.dialogues.listParticipants(dialogue.id);
+  const effectiveParticipants: DialogueParticipant[] =
+    participants.length > 0
+      ? participants
+      : [
+          {
+            id: `${dialogue.id}-p1`,
+            dialogue_session_id: dialogue.id,
+            order_index: 1,
+            npc_name: dialogue.npc_name,
+            dynamic_system_prompt: dialogue.dynamic_system_prompt,
+            created_at: dialogue.created_at,
+          },
+        ];
+
+  if (effectiveParticipants.some((p) => p.dynamic_system_prompt.trim().length === 0)) {
+    throw new HttpError(409, 'Gere os cérebros dos personagens antes de iniciar a conversa.');
+  }
+
+  let startIdx = 0;
+  if (retryPending) {
+    startIdx = effectiveParticipants.findIndex((p) => p.id === dialogue.pending_participant_id);
+    if (startIdx < 0) {
+      repos.dialogues.setPendingTurn(dialogue.id, null, false);
+      throw new HttpError(409, 'O personagem cujo turno falhou não está mais na conversa.');
+    }
+  }
+
+  const wantsSse = typeof req.headers.accept === 'string' && req.headers.accept.includes('text/event-stream');
+
+  let playerMsg: DialogueMessage | null = null;
+  if (!retryPending && !passTurn) {
+    playerMsg = repos.dialogues.addMessage(dialogue.id, 'player', message);
+  }
+
+  const allNames = effectiveParticipants.map((p) => p.npc_name);
+  const basePassTurn = retryPending ? Boolean(dialogue.pending_pass_turn) : passTurn;
+
+  let currentParticipant: DialogueParticipant = effectiveParticipants[startIdx]!;
+  const job = turns.jobs.start(session.id, 'dialogue_message', {
+    meta: { dialogue_id: dialogue.id },
+    busyMessage: busyMsg,
+    formatError: (err) => {
+      req.log.error({ err, npc: currentParticipant.npc_name }, 'Falha na resposta do NPC');
+      return friendlyError(err).replace(
+        'narrativa',
+        effectiveParticipants.length > 1 ? `resposta de ${currentParticipant.npc_name}` : 'resposta do NPC',
+      );
+    },
+    errorMeta: () => ({
+      pending_participant_id: currentParticipant.id,
+      pending_npc_name: currentParticipant.npc_name,
+    }),
+    run: async (handle) => {
+      if (playerMsg) {
+        handle.emit('player_turn', { message: playerMsg });
       }
-      const gateway = ctx.gatewayProvider();
-      const model = await ctx.models.resolve(session);
-      const retryPending = req.body.retry_pending === true;
-      const passTurn = req.body.pass_turn === true;
-      const message = typeof req.body.message === 'string' ? req.body.message.trim() : '';
-
-      if (retryPending) {
-        if (!dialogue.pending_participant_id) {
-          throw new HttpError(409, 'Não há turno pendente para tentar novamente.');
-        }
-      } else if (!passTurn && message.length === 0) {
-        throw new HttpError(400, 'A mensagem não pode ser vazia.');
-      }
-
-      const participants = repos.dialogues.listParticipants(dialogue.id);
-      const effectiveParticipants: DialogueParticipant[] =
-        participants.length > 0
-          ? participants
-          : [
-              {
-                id: `${dialogue.id}-p1`,
-                dialogue_session_id: dialogue.id,
-                order_index: 1,
-                npc_name: dialogue.npc_name,
-                dynamic_system_prompt: dialogue.dynamic_system_prompt,
-                created_at: dialogue.created_at,
-              },
-            ];
-
-      if (effectiveParticipants.some((p) => p.dynamic_system_prompt.trim().length === 0)) {
-        throw new HttpError(409, 'Gere os cérebros dos personagens antes de iniciar a conversa.');
-      }
-
-      let startIdx = 0;
-      if (retryPending) {
-        startIdx = effectiveParticipants.findIndex((p) => p.id === dialogue.pending_participant_id);
-        if (startIdx < 0) {
-          repos.dialogues.setPendingTurn(dialogue.id, null, false);
-          throw new HttpError(409, 'O personagem cujo turno falhou não está mais na conversa.');
-        }
-      }
-
-      const wantsSse = typeof req.headers.accept === 'string' && req.headers.accept.includes('text/event-stream');
-      const sse = wantsSse ? openSse(req, reply) : null;
-
-      let playerMsg: DialogueMessage | null = null;
-      if (!retryPending && !passTurn) {
-        playerMsg = repos.dialogues.addMessage(dialogue.id, 'player', message);
-        sse?.send('player_turn', { message: playerMsg });
-      }
-
-      const allNames = effectiveParticipants.map((p) => p.npc_name);
       const npcMsgs: DialogueMessage[] = [];
       let anyWantsToEnd = false;
-      const basePassTurn = retryPending ? Boolean(dialogue.pending_pass_turn) : passTurn;
 
-      let currentParticipant: DialogueParticipant = effectiveParticipants[startIdx]!;
-      try {
-        for (let i = startIdx; i < effectiveParticipants.length; i++) {
-          const p = effectiveParticipants[i]!;
-          currentParticipant = p;
-          const isLast = i === effectiveParticipants.length - 1;
-          const effectivePassTurn = basePassTurn && npcMsgs.length === 0;
-          repos.dialogues.setPendingTurn(dialogue.id, p.id, effectivePassTurn);
+      for (let i = startIdx; i < effectiveParticipants.length; i++) {
+        if (handle.signal.aborted) throw new JobCancelledError();
+        const p = effectiveParticipants[i]!;
+        currentParticipant = p;
+        const isLast = i === effectiveParticipants.length - 1;
+        const effectivePassTurn = basePassTurn && npcMsgs.length === 0;
+        repos.dialogues.setPendingTurn(dialogue.id, p.id, effectivePassTurn);
 
-          sse?.send('status', {
-            npc_name: p.npc_name,
-            participant_id: p.id,
-            index: i + 1,
-            total: effectiveParticipants.length,
-          });
+        handle.emit('status', {
+          npc_name: p.npc_name,
+          participant_id: p.id,
+          index: i + 1,
+          total: effectiveParticipants.length,
+        });
 
-          const currentHistory = repos.dialogues.listMessages(dialogue.id);
-          const allowPassTurn = effectiveParticipants.length > 1 && !(isLast && npcMsgs.length === 0);
+        const currentHistory = repos.dialogues.listMessages(dialogue.id);
+        const allowPassTurn = effectiveParticipants.length > 1 && !(isLast && npcMsgs.length === 0);
 
-          const isClassicSingleNpc =
-            effectiveParticipants.length === 1 &&
-            !effectivePassTurn &&
-            !allowPassTurn &&
-            currentHistory.at(-1)?.sender === 'player';
+        const isClassicSingleNpc =
+          effectiveParticipants.length === 1 &&
+          !effectivePassTurn &&
+          !allowPassTurn &&
+          currentHistory.at(-1)?.sender === 'player';
 
-          const generateReq = isClassicSingleNpc
-            ? buildNpcRequest({
-                model,
-                dialogue: {
-                  npc_name: p.npc_name,
-                  dynamic_system_prompt: p.dynamic_system_prompt,
-                  player_name: dialogue.player_name,
-                },
-                messages: currentHistory.slice(0, -1),
-                playerMessage: currentHistory.at(-1)!.content,
-              })
-            : buildNpcRequest({
-                model,
-                dialogue,
-                messages: currentHistory,
-                passTurn: effectivePassTurn,
-                participant: p,
-                otherParticipants: allNames,
-                allowPassTurn,
-              });
+        const generateReq = isClassicSingleNpc
+          ? buildNpcRequest({
+              model,
+              dialogue: {
+                npc_name: p.npc_name,
+                dynamic_system_prompt: p.dynamic_system_prompt,
+                player_name: dialogue.player_name,
+              },
+              messages: currentHistory.slice(0, -1),
+              playerMessage: currentHistory.at(-1)!.content,
+            })
+          : buildNpcRequest({
+              model,
+              dialogue,
+              messages: currentHistory,
+              passTurn: effectivePassTurn,
+              participant: p,
+              otherParticipants: allNames,
+              allowPassTurn,
+            });
 
-          let raw = '';
-          for await (const fragment of gateway.streamGenerate(generateReq)) {
-            raw += fragment;
-            sse?.ping();
-          }
-          const npc = parseNpcReply(raw, { allowPassTurn });
-          if (npc.pass_turn) continue;
-
-          const savedNpcMsg = repos.dialogues.addMessage(dialogue.id, 'npc', npc.reply, p.npc_name);
-          npcMsgs.push(savedNpcMsg);
-          if (npc.end_conversation) anyWantsToEnd = true;
-
-          sse?.send('npc_turn', {
-            message: savedNpcMsg,
-            npc_wants_to_end: anyWantsToEnd,
-          });
+        let raw = '';
+        for await (const fragment of gateway.streamGenerate({ ...generateReq, signal: handle.signal })) {
+          raw += fragment;
         }
+        if (handle.signal.aborted) throw new JobCancelledError();
 
-        repos.dialogues.setPendingTurn(dialogue.id, null, false);
-        if (sse) {
-          sse.send('done', {
-            npc_wants_to_end: anyWantsToEnd,
-            pending_participant_id: null,
-            pending_npc_name: null,
-          });
-          sse.end();
-          return;
-        }
-        return {
+        const npc = parseNpcReply(raw, { allowPassTurn });
+        if (npc.pass_turn) continue;
+
+        const savedNpcMsg = repos.dialogues.addMessage(dialogue.id, 'npc', npc.reply, p.npc_name);
+        npcMsgs.push(savedNpcMsg);
+        if (npc.end_conversation) anyWantsToEnd = true;
+
+        handle.emit('npc_turn', {
+          message: savedNpcMsg,
+          npc_wants_to_end: anyWantsToEnd,
+        });
+      }
+
+      repos.dialogues.setPendingTurn(dialogue.id, null, false);
+      return {
+        result: {
           player_message: playerMsg,
           npc_message: npcMsgs[0] ?? null,
           npc_messages: npcMsgs,
           npc_wants_to_end: anyWantsToEnd,
-        };
-      } catch (err) {
-        if (err instanceof HttpError) throw err;
-        req.log.error({ err, npc: currentParticipant.npc_name }, 'Falha na resposta do NPC');
-        const msg = friendlyError(err).replace(
-          'narrativa',
-          effectiveParticipants.length > 1 ? `resposta de ${currentParticipant.npc_name}` : 'resposta do NPC',
-        );
-        if (sse) {
-          sse.send('error', {
-            message: msg,
-            pending_participant_id: currentParticipant.id,
-            pending_npc_name: currentParticipant.npc_name,
-          });
-          sse.end();
-          return;
-        }
-        throw new HttpError(502, msg);
-      }
+        },
+        doneData: {
+          npc_wants_to_end: anyWantsToEnd,
+          pending_participant_id: null,
+          pending_npc_name: null,
+        },
+      };
     },
-    busyMsg,
-  );
+  });
+
+  if (wantsSse) {
+    await turns.jobs.attachSse(session.id, req, reply, { job, replay: true });
+    return;
+  }
+  return turns.jobs.waitForResult(job);
 }
 
 /** Prepara em lote os cérebros dos participantes iniciais com Direção Autoral opcional. */
@@ -259,63 +258,82 @@ export async function prepareDialogueBrains(
   requestedParticipants?: { npc_name: string; hint?: string }[],
 ) {
   const { repos, turns } = ctx;
-  return turns.withClaim(`d:${dialogue.id}`, async () => {
-    if (turns.isBusy(session.id)) {
-      throw new HttpError(409, 'Há uma operação em andamento nesta sessão.');
-    }
-    const rawEntries =
-      requestedParticipants && requestedParticipants.length > 0
-        ? requestedParticipants
-        : repos.dialogues.listParticipants(dialogue.id).map((p) => ({ npc_name: p.npc_name, hint: undefined }));
+  if (turns.isBusy(session.id)) {
+    throw new HttpError(409, 'Há uma operação em andamento nesta sessão.');
+  }
+  const rawEntries =
+    requestedParticipants && requestedParticipants.length > 0
+      ? requestedParticipants
+      : repos.dialogues.listParticipants(dialogue.id).map((p) => ({ npc_name: p.npc_name, hint: undefined }));
 
-    const entries: { npc_name: string; hint?: string }[] = [];
-    for (const item of rawEntries) {
-      const cleaned = cleanSpeakerName(item.npc_name);
-      if (cleaned && !entries.some((e) => e.npc_name === cleaned)) {
-        entries.push({ npc_name: cleaned, ...(item.hint?.trim() ? { hint: item.hint.trim() } : {}) });
+  const entries: { npc_name: string; hint?: string }[] = [];
+  for (const item of rawEntries) {
+    const cleaned = cleanSpeakerName(item.npc_name);
+    if (cleaned && !entries.some((e) => e.npc_name === cleaned)) {
+      entries.push({ npc_name: cleaned, ...(item.hint?.trim() ? { hint: item.hint.trim() } : {}) });
+    }
+  }
+  if (entries.length === 0) {
+    throw new HttpError(400, 'Informe ao menos um personagem com nome válido.');
+  }
+
+  const gateway = ctx.gatewayProvider();
+  const model = await ctx.models.resolve(session);
+  const archives = repos.archives.list(session.id);
+  const precedingPages = resolvePrecedingPages(repos, session.id, dialogue.redo_page_id);
+  const messages = repos.dialogues.listMessages(dialogue.id);
+  const summaryName = formatParticipantsNames(entries.map((e) => e.npc_name));
+  const allParticipants = entries.map((e) => ({ npc_name: e.npc_name }));
+
+  const job = turns.jobs.start(session.id, 'dialogue_prepare_brains', {
+    meta: { dialogue_id: dialogue.id },
+    formatError: (err) => {
+      log.error({ err }, 'Falha ao preparar os cérebros do diálogo');
+      return friendlyError(err).replace('narrativa', 'persona dos personagens');
+    },
+    run: async (handle) => {
+      handle.emit('start', { model, job_id: handle.id, kind: handle.kind });
+      const generated: { npc_name: string; dynamic_system_prompt: string }[] = [];
+      for (let i = 0; i < entries.length; i++) {
+        if (handle.signal.aborted) throw new JobCancelledError();
+        const entry = entries[i]!;
+        handle.emit('status', {
+          phase: 'prepare_brains',
+          npc_name: entry.npc_name,
+          index: i + 1,
+          total: entries.length,
+          message: `Preparando cérebro de ${entry.npc_name} (${i + 1} de ${entries.length})…`,
+        });
+        const generateReq = buildNpcBrainRequest({
+          model,
+          session,
+          archives,
+          precedingPages,
+          dialogue: { npc_name: summaryName, player_name: dialogue.player_name },
+          participants: allParticipants,
+          messages,
+          npcName: entry.npc_name,
+          hint: entry.hint,
+          disableCache: entries.length <= 1,
+        });
+        const dynamic_system_prompt = await streamBrainPrompt(
+          gateway,
+          { ...generateReq, signal: handle.signal },
+          log,
+          'Falha ao preparar os cérebros do diálogo',
+          'persona dos personagens',
+        );
+        generated.push({ npc_name: entry.npc_name, dynamic_system_prompt });
       }
-    }
-    if (entries.length === 0) {
-      throw new HttpError(400, 'Informe ao menos um personagem com nome válido.');
-    }
+      if (handle.signal.aborted) throw new JobCancelledError();
 
-    const gateway = ctx.gatewayProvider();
-    const model = await ctx.models.resolve(session);
-    const archives = repos.archives.list(session.id);
-    const precedingPages = resolvePrecedingPages(repos, session.id, dialogue.redo_page_id);
-    const messages = repos.dialogues.listMessages(dialogue.id);
-    const summaryName = formatParticipantsNames(entries.map((e) => e.npc_name));
-    const allParticipants = entries.map((e) => ({ npc_name: e.npc_name }));
-
-    const generated: { npc_name: string; dynamic_system_prompt: string }[] = [];
-    for (const entry of entries) {
-      const generateReq = buildNpcBrainRequest({
-        model,
-        session,
-        archives,
-        precedingPages,
-        dialogue: { npc_name: summaryName, player_name: dialogue.player_name },
-        participants: allParticipants,
-        messages,
-        npcName: entry.npc_name,
-        hint: entry.hint,
-        // Com 1 NPC é chamada single-turn (evita +25% no Gemini 4); com 2+ NPCs o corpus bate cache (0.05x).
-        disableCache: entries.length <= 1,
-      });
-      const dynamic_system_prompt = await streamBrainPrompt(
-        gateway,
-        generateReq,
-        log,
-        'Falha ao preparar os cérebros do diálogo',
-        'persona dos personagens',
-      );
-      generated.push({ npc_name: entry.npc_name, dynamic_system_prompt });
-    }
-
-    const saved = repos.dialogues.replaceParticipants(dialogue.id, generated);
-    const updated = repos.dialogues.get(dialogue.id)!;
-    return { dialogue: publicDialogue(updated, saved) };
+      const saved = repos.dialogues.replaceParticipants(dialogue.id, generated);
+      const updated = repos.dialogues.get(dialogue.id)!;
+      return { result: { dialogue: publicDialogue(updated, saved) } };
+    },
   });
+
+  return turns.jobs.waitForResult(job);
 }
 
 /** Gera um cérebro de NPC do zero a partir da história e conversa atuais. */
@@ -422,49 +440,49 @@ export async function concludeDialogue(
   const active = repos.pages.listActive(session.id);
   const following = redo ? active.filter((p) => p.order_index > redo.order_index) : [];
 
-  await turns.withClaim(session.id, async () => {
-    await turns.runDialoguePage(req, reply, {
-      session,
-      rawTranscript,
-      // No refazer, o contexto é a história antes da página que será substituída.
-      precedingPages: redo ? active.filter((p) => p.order_index < redo.order_index) : active,
-      fallbackToRaw: true,
-      persist: (text, model, narration) => {
-        const raw = narration === 'fallback';
-        const outcome = repos.transaction(() => {
-          let page;
-          let discarded = 0;
-          if (redo) {
-            discarded = repos.pages.deleteAfter(session.id, redo.order_index);
-            repos.dialogues.deleteByPage(redo.id);
-            page = repos.pages.replaceGeneration(redo.id, {
-              player_instruction: rawTranscript,
-              generated_text: text,
-              model_identifier: model,
-              raw_dialogue: raw,
-              npc_name: dialogue.npc_name,
-            })!;
-            repos.audio.delete(redo.id); // o áudio narrava a conversa antiga
-          } else {
-            page = repos.pages.append(session.id, {
-              player_instruction: rawTranscript,
-              generated_text: text,
-              model_identifier: model,
-              kind: 'dialogue',
-              npc_name: dialogue.npc_name,
-              raw_dialogue: raw,
-            });
-          }
-          repos.dialogues.conclude(dialogue.id, page.id);
-          repos.sessions.touch(session.id);
-          return { page, discarded, narration };
-        });
+  await turns.runDialoguePage(req, reply, {
+    session,
+    rawTranscript,
+    kind: 'dialogue_conclude',
+    meta: { ...(redo ? { replace_id: redo.id } : {}), dialogue_id: dialogue.id },
+    // No refazer, o contexto é a história antes da página que será substituída.
+    precedingPages: redo ? active.filter((p) => p.order_index < redo.order_index) : active,
+    fallbackToRaw: true,
+    persist: (text, model, narration) => {
+      const raw = narration === 'fallback';
+      const outcome = repos.transaction(() => {
+        let page;
+        let discarded = 0;
         if (redo) {
-          ctx.audio.cancelMany([redo.id, ...following.map((p) => p.id)]);
-          repos.audio.reclaim();
+          discarded = repos.pages.deleteAfter(session.id, redo.order_index);
+          repos.dialogues.deleteByPage(redo.id);
+          page = repos.pages.replaceGeneration(redo.id, {
+            player_instruction: rawTranscript,
+            generated_text: text,
+            model_identifier: model,
+            raw_dialogue: raw,
+            npc_name: dialogue.npc_name,
+          })!;
+          repos.audio.delete(redo.id); // o áudio narrava a conversa antiga
+        } else {
+          page = repos.pages.append(session.id, {
+            player_instruction: rawTranscript,
+            generated_text: text,
+            model_identifier: model,
+            kind: 'dialogue',
+            npc_name: dialogue.npc_name,
+            raw_dialogue: raw,
+          });
         }
-        return outcome;
-      },
-    });
+        repos.dialogues.conclude(dialogue.id, page.id);
+        repos.sessions.touch(session.id);
+        return { page, discarded, narration };
+      });
+      if (redo) {
+        ctx.audio.cancelMany([redo.id, ...following.map((p) => p.id)]);
+        repos.audio.reclaim();
+      }
+      return outcome;
+    },
   });
 }

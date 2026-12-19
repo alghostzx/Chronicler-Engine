@@ -56,39 +56,48 @@ export function registerCompactionRoutes(app: FastifyInstance, ctx: AppContext):
         );
       }
 
-      return turns.withClaim(session.id, async () => {
-        const gateway = ctx.gatewayProvider();
-        const model = await ctx.models.resolve(session);
-        const archives = repos.archives.list(session.id);
-        const { systemInstruction, userText } = buildCompactionRequest({ session, archives, past: split.past });
+      const gateway = ctx.gatewayProvider();
+      const model = await ctx.models.resolve(session);
+      const archives = repos.archives.list(session.id);
+      const { systemInstruction, userText } = buildCompactionRequest({ session, archives, past: split.past });
 
-        let summary = '';
-        try {
+      const job = turns.jobs.start(session.id, 'compaction_preview', {
+        retainOnComplete: true,
+        meta: { covered_page_end_index: split.past.at(-1)!.order_index },
+        formatError: (err) => {
+          req.log.error({ err }, 'Falha ao gerar a sinopse');
+          return friendlyError(err).replace('narrativa', 'sinopse');
+        },
+        run: async (handle) => {
+          handle.emit('start', { model, job_id: handle.id, kind: handle.kind });
+          let summary = '';
           for await (const fragment of gateway.streamGenerate({
             model,
             systemInstruction,
             userText,
+            signal: handle.signal,
             idleTimeoutMs: COMPACTION_IDLE_TIMEOUT_MS,
           })) {
             summary += fragment;
           }
-        } catch (err) {
-          req.log.error({ err }, 'Falha ao gerar a sinopse');
-          throw new HttpError(502, friendlyError(err).replace('narrativa', 'sinopse'));
-        }
-        summary = summary.trim();
-        if (summary.length === 0) throw new HttpError(502, 'O modelo não devolveu nenhuma sinopse.');
+          summary = summary.trim();
+          if (summary.length === 0) throw new HttpError(502, 'O modelo não devolveu nenhuma sinopse.');
 
-        return {
-          summary_text: summary,
-          covered_page_start_index: split.past[0]!.order_index,
-          covered_page_end_index: split.past.at(-1)!.order_index,
-          pages_to_archive: split.past.length,
-          pages_to_keep: split.keep.length,
-          next_volume_number: repos.archives.list(session.id).length + 1,
-          model,
-        };
+          return {
+            result: {
+              summary_text: summary,
+              covered_page_start_index: split.past[0]!.order_index,
+              covered_page_end_index: split.past.at(-1)!.order_index,
+              pages_to_archive: split.past.length,
+              pages_to_keep: split.keep.length,
+              next_volume_number: repos.archives.list(session.id).length + 1,
+              model,
+            },
+          };
+        },
       });
+
+      return turns.jobs.waitForResult(job);
     },
   );
 
@@ -233,6 +242,7 @@ export function registerCompactionRoutes(app: FastifyInstance, ctx: AppContext):
 
         // Libera os trechos WAV em cache das páginas arquivadas (preserva o MP3 consolidado)
         repos.audio.deleteChunksForPages(archivedIds);
+        turns.jobs.dismiss(session.id);
 
         return result;
       });

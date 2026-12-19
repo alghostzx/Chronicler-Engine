@@ -1,4 +1,4 @@
-import { api, ApiError, type CompactionPreview, type Page } from '../api';
+import { api, ApiError, cancelActiveJob, dismissActiveJob, streamActiveJob, type CompactionPreview, type Page } from '../api';
 import { focusFieldOnDesktop, h, openModal, toast } from '../dom';
 import { icon } from '../icons';
 
@@ -26,6 +26,7 @@ export async function openCompaction(
   sessionId: string,
   activePages: Page[],
   nextVolumeNumber = 1,
+  resume?: { initialPreview?: CompactionPreview; initialRunning?: boolean; coveredPageEndIndex?: number },
 ): Promise<boolean> {
   const sorted = [...activePages].sort((a, b) => a.order_index - b.order_index);
   if (sorted.length < 2) {
@@ -38,8 +39,11 @@ export async function openCompaction(
 
   return new Promise((resolve) => {
     let committed = false;
-    let currentPreview: CompactionPreview | null = null;
+    let closed = false;
+    let hasServerPreview = Boolean(resume?.initialPreview);
+    let currentPreview: CompactionPreview | null = resume?.initialPreview ?? null;
     let generating = false;
+    let streamController: AbortController | null = null;
 
     const select = h(
       'select',
@@ -105,7 +109,16 @@ export async function openCompaction(
 
     const modal = openModal('Compactar Crônica', h('div'), {
       wide: true,
-      onClose: () => resolve(committed),
+      onClose: () => {
+        closed = true;
+        streamController?.abort();
+        streamController = null;
+        if (hasServerPreview && !committed) {
+          hasServerPreview = false;
+          void dismissActiveJob(sessionId).catch(() => undefined);
+        }
+        resolve(committed);
+      },
     });
 
     const updateSummaryInfo = () => {
@@ -141,6 +154,50 @@ export async function openCompaction(
 
     select.addEventListener('change', updateSummaryInfo);
 
+    const showPreviewEditor = (preview: CompactionPreview) => {
+      currentPreview = preview;
+      hasServerPreview = true;
+      select.value = String(preview.covered_page_end_index);
+      ta.value = preview.summary_text;
+      commitBtn.setAttribute('aria-label', `Consolidar Volume ${preview.next_volume_number}`);
+      commitBtn.replaceChildren(icon('check', 15), `Consolidar Volume ${preview.next_volume_number}`);
+      commitBtn.classList.remove('hidden');
+      refineBtn.classList.remove('hidden');
+      statusArea.replaceChildren(
+        h(
+          'p',
+          { class: 'text-xs text-muted' },
+          'Revise e edite a sinopse antes de consolidar — o texto original das páginas arquivadas deixa de ser enviado ao Narrador.',
+        ),
+        synopsisComposer,
+      );
+      updateSummaryInfo();
+      focusFieldOnDesktop(ta);
+    };
+
+    const showGeneratingStatus = (msg: string) => {
+      const cancelJobBtn = h(
+        'button',
+        {
+          class: 'btn btn-danger px-2.5 py-1 text-xs',
+          type: 'button',
+          'data-cancel-job': 'true',
+          onClick: () => {
+            void cancelActiveJob(sessionId).catch(() => undefined);
+          },
+        },
+        'Cancelar geração',
+      );
+      statusArea.replaceChildren(
+        h(
+          'div',
+          { class: 'flex flex-wrap items-center justify-between gap-2' },
+          h('p', { class: 'text-sm text-muted cursor-blink' }, msg),
+          cancelJobBtn,
+        ),
+      );
+    };
+
     generateBtn.addEventListener('click', async () => {
       if (generating) return;
       generating = true;
@@ -148,31 +205,17 @@ export async function openCompaction(
       generateBtn.disabled = true;
       refineBtn.disabled = true;
       commitBtn.disabled = true;
-      statusArea.replaceChildren(
-        h('p', { class: 'text-sm text-muted cursor-blink' }, 'O Narrador está resumindo os capítulos antigos…'),
-      );
+      showGeneratingStatus('O Narrador está resumindo os capítulos antigos…');
 
       const endOrder = Number(select.value);
       try {
         const preview = await api<CompactionPreview>('POST', `/api/sessions/${sessionId}/compact/preview`, {
           covered_page_end_index: endOrder,
         });
-        currentPreview = preview;
-        ta.value = preview.summary_text;
-        commitBtn.setAttribute('aria-label', `Consolidar Volume ${preview.next_volume_number}`);
-        commitBtn.replaceChildren(icon('check', 15), `Consolidar Volume ${preview.next_volume_number}`);
-        commitBtn.classList.remove('hidden');
-        refineBtn.classList.remove('hidden');
-        statusArea.replaceChildren(
-          h(
-            'p',
-            { class: 'text-xs text-muted' },
-            'Revise e edite a sinopse antes de consolidar — o texto original das páginas arquivadas deixa de ser enviado ao Narrador.',
-          ),
-          synopsisComposer,
-        );
-        focusFieldOnDesktop(ta);
+        if (closed) return;
+        showPreviewEditor(preview);
       } catch (err) {
+        if (closed) return;
         const message = err instanceof ApiError ? err.message : 'Falha ao compactar a crônica.';
         toast(message, 'error');
         if (!currentPreview) {
@@ -279,6 +322,9 @@ export async function openCompaction(
       }
     });
 
+    if (resume?.coveredPageEndIndex !== undefined) {
+      select.value = String(resume.coveredPageEndIndex);
+    }
     updateSummaryInfo();
     modal.body.replaceChildren(
       h(
@@ -306,6 +352,47 @@ export async function openCompaction(
         ),
       ),
     );
-    select.focus();
+
+    if (resume?.initialPreview) {
+      showPreviewEditor(resume.initialPreview);
+    } else if (resume?.initialRunning) {
+      generating = true;
+      select.disabled = true;
+      generateBtn.disabled = true;
+      refineBtn.disabled = true;
+      commitBtn.disabled = true;
+      showGeneratingStatus('Retomando a geração da sinopse em andamento…');
+      streamController = new AbortController();
+      let gotPreview: CompactionPreview | null = null;
+      void streamActiveJob(
+        sessionId,
+        {
+          onResult: (res) => {
+            gotPreview = res as CompactionPreview;
+          },
+          onCancelled: () => toast('Compactação cancelada.', 'info'),
+          onError: (msg) => toast(msg, 'error'),
+        },
+        streamController.signal,
+      )
+        .catch((err) => {
+          if (!closed) toast((err as Error).message, 'error');
+        })
+        .finally(() => {
+          streamController = null;
+          if (closed) return;
+          generating = false;
+          select.disabled = false;
+          generateBtn.disabled = false;
+          if (gotPreview) {
+            showPreviewEditor(gotPreview);
+          } else {
+            statusArea.replaceChildren();
+            updateSummaryInfo();
+          }
+        });
+    } else {
+      select.focus();
+    }
   });
 }

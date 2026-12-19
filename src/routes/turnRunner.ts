@@ -8,7 +8,7 @@ import { buildDialoguePageRequest, checkDialogueFidelity, MAX_NARRATION_ATTEMPTS
 import { buildComposedPartInstruction, DecomposeResponseError } from '../ai/promptDecomposer.js';
 import { HttpError, type AppContext } from '../context.js';
 import type { DialogueSession, Page, Session } from '../db/types.js';
-import { openSse } from './sse.js';
+import { JobCancelledError, SessionJobManager, type JobEvent, type JobKind, type JobMeta } from './jobManager.js';
 import { isNarratorCacheEnabled } from './settings.js';
 
 export interface PersistOutcome {
@@ -34,22 +34,24 @@ export function friendlyError(err: unknown): string {
 }
 
 /**
- * Orquestra turnos do Narrador (próxima página, regeneração, costura de diálogo) e as
- * travas de concorrência compartilhadas entre as rotas.
+ * Orquestra turnos do Narrador (próxima página, regeneração, costura de diálogo), jobs assíncronos
+ * desacoplados da conexão HTTP (`SessionJobManager`) e as travas de concorrência compartilhadas.
  */
 export class TurnRunner {
-  /** Chaves em uso (id de sessão ou `d:<id do diálogo>`): evita turnos concorrentes. */
+  /** Chaves síncronas em uso (ex.: `compact/confirm`, `d:<id do diálogo>`). */
   private readonly busy = new Set<string>();
+  /** Gerenciador de jobs assíncronos por sessão (sobrevivem a F5 / queda de rede). */
+  readonly jobs = new SessionJobManager();
 
   constructor(private readonly ctx: AppContext) {}
 
   isBusy(key: string): boolean {
-    return this.busy.has(key);
+    return this.busy.has(key) || this.jobs.isRunning(key);
   }
 
-  /** Reserva a chave; falha com 409 se já estiver reservada. */
+  /** Reserva a chave; falha com 409 se já estiver reservada ou houver job rodando. */
   claim(key: string, message = 'Já existe uma geração em andamento nesta sessão.'): void {
-    if (this.busy.has(key)) throw new HttpError(409, message);
+    if (this.isBusy(key)) throw new HttpError(409, message);
     this.busy.add(key);
   }
 
@@ -77,17 +79,15 @@ export class TurnRunner {
     });
   }
 
+  private assertSessionFree(sessionId: string): void {
+    if (this.isBusy(sessionId)) {
+      throw new HttpError(409, 'Já existe uma geração em andamento nesta sessão.');
+    }
+  }
+
   /**
-   * Executa um turno do Narrador via SSE (deve ser chamado dentro de `withClaim(session.id, ...)`).
-   * Eventos:
-   *  - `start`  {model}
-   *  - `chunk`  {text}              (parse incremental de narrative_text)
-   *  - `status` {phase, message, ...} (progresso da geração dos cérebros de NPC quando há dialogue_trigger)
-   *  - `page`  {page, discarded}  (no fechamento do payload, após persistir)
-   *  - `dialogue_trigger` {dialogue_id, npc_name}   (somente se o Narrador ativou diálogo)
-   *  - `error`  {message}
-   *  - `done`   {}
-   * Nada é gravado se a geração falhar ou o cliente desconectar.
+   * Executa um turno do Narrador via SSE em um job desacoplado da conexão HTTP.
+   * Desconexão do cliente (F5 / rede) não interrompe a geração; apenas `jobs.cancel(session.id)` aborta.
    */
   async run(
     req: FastifyRequest,
@@ -96,66 +96,72 @@ export class TurnRunner {
       session: Session;
       request: NarratorRequestParts;
       precedingPages?: Pick<Page, 'generated_text' | 'order_index'>[];
+      kind?: Extract<JobKind, 'narrative_next' | 'narrative_regenerate'>;
+      meta?: JobMeta;
       persist: (result: NarratorResult, model: string) => PersistOutcome;
     },
   ): Promise<void> {
     const { session } = opts;
-    // Falhas antes de abrir o SSE (ex.: sem chave) ainda retornam JSON normal; a liberação da
-    // reserva fica a cargo do `withClaim` externo.
+    this.assertSessionFree(session.id);
+    // Falhas antes de abrir o SSE (ex.: sem chave) ainda retornam JSON normal.
     const gateway = this.ctx.gatewayProvider();
     const model = await this.ctx.models.resolve(session);
 
-    const sse = openSse(req, reply);
-    try {
-      sse.send('start', { model });
-
-      let result: NarratorResult | undefined;
-      const disableCache = !isNarratorCacheEnabled((k) => this.ctx.repos.settings.get(k));
-      for await (const ev of streamNarratorTurn(gateway, { model, request: opts.request, signal: sse.signal, disableCache })) {
-        if (ev.type === 'chunk') sse.send('chunk', { text: ev.text });
-        else result = ev.result;
-      }
-      if (sse.signal.aborted || !result) return;
-
-      // Se o Narrador sinalizou que haverá um diálogo, registra os participantes com cérebro vazio
-      // para que o autor possa definir opcionalmente a Direção Autoral antes de gerar os cérebros.
-      const trigger = result.dialogue_trigger;
-      if (trigger.activate && trigger.npc_names && trigger.npc_names.length > 0) {
-        const defaultPrompt = trigger.dynamic_system_prompt ?? '';
-        trigger.participants = trigger.npc_names.map((npcName) => ({
-          npc_name: npcName,
-          dynamic_system_prompt: defaultPrompt,
-        }));
-        trigger.dynamic_system_prompt = defaultPrompt;
-      }
-
-      const outcome = opts.persist(result, model);
-      // Geração automática de voz (se ligada) em segundo plano: não segura o turno nem o SSE.
-      this.ctx.audio.autoStart(session, outcome.page);
-      sse.send('page', { page: this.ctx.audio.decorate([outcome.page])[0], discarded: outcome.discarded });
-      if (outcome.dialogue) {
-        sse.send('dialogue_trigger', {
-          dialogue_id: outcome.dialogue.id,
-          npc_name: outcome.dialogue.npc_name,
-        });
-      }
-      sse.send('done', {});
-    } catch (err) {
-      if (!sse.signal.aborted) {
+    const job = this.jobs.start(session.id, opts.kind ?? 'narrative_next', {
+      meta: opts.meta,
+      formatError: (err) => {
         req.log.error({ err }, 'Falha na geração do turno narrativo');
-        sse.send('error', { message: friendlyError(err) });
-      }
-    } finally {
-      sse.end();
-    }
+        return friendlyError(err);
+      },
+      run: async (handle) => {
+        handle.emit('start', { model, job_id: handle.id, kind: handle.kind });
+
+        let result: NarratorResult | undefined;
+        const disableCache = !isNarratorCacheEnabled((k) => this.ctx.repos.settings.get(k));
+        for await (const ev of streamNarratorTurn(gateway, {
+          model,
+          request: opts.request,
+          signal: handle.signal,
+          disableCache,
+        })) {
+          if (ev.type === 'chunk') handle.emit('chunk', { text: ev.text });
+          else result = ev.result;
+        }
+        if (handle.signal.aborted) throw new JobCancelledError();
+        if (!result) throw new NarratorResponseError('O Narrador não devolveu texto narrativo.');
+
+        const trigger = result.dialogue_trigger;
+        if (trigger.activate && trigger.npc_names && trigger.npc_names.length > 0) {
+          const defaultPrompt = trigger.dynamic_system_prompt ?? '';
+          trigger.participants = trigger.npc_names.map((npcName) => ({
+            npc_name: npcName,
+            dynamic_system_prompt: defaultPrompt,
+          }));
+          trigger.dynamic_system_prompt = defaultPrompt;
+        }
+
+        const outcome = opts.persist(result, model);
+        this.ctx.audio.autoStart(session, outcome.page);
+
+        const finalEvents: JobEvent[] = [
+          { event: 'page', data: { page: this.ctx.audio.decorate([outcome.page])[0], discarded: outcome.discarded } },
+        ];
+        if (outcome.dialogue) {
+          finalEvents.push({
+            event: 'dialogue_trigger',
+            data: { dialogue_id: outcome.dialogue.id, npc_name: outcome.dialogue.npc_name },
+          });
+        }
+        return { finalEvents };
+      },
+    });
+
+    await this.jobs.attachSse(session.id, req, reply, { job, replay: true });
   }
 
   /**
-   * Executa uma geração composta (N sub-prompts em sequência que se consolidam em 1 única página) via SSE.
-   * Ativa o prompt cache automaticamente durante o lote (`disableCache: false`) para que as partes 2..N
-   * aproveitem o desconto de leitura (0.05x) do Gemini 4. Quando `preservedParts` é informado (regeneração
-   * em cascata a partir da Parte K), preserva as partes `1..(K-1)` e gera apenas `K..N`. Atômico: qualquer
-   * falha descarta tudo sem gravar.
+   * Executa uma geração composta (N sub-prompts em sequência que se consolidam em 1 única página) via SSE
+   * em um job desacoplado da conexão HTTP.
    */
   async runComposed(
     req: FastifyRequest,
@@ -168,121 +174,123 @@ export class TurnRunner {
       sharedContext?: string;
       /** Textos já gerados das partes 1..(K-1) preservadas numa regeneração em cascata. */
       preservedParts?: string[];
+      meta?: JobMeta;
       persist: (result: NarratorResult, model: string, generatedParts: string[]) => PersistOutcome;
     },
   ): Promise<void> {
     const { session, parts } = opts;
+    this.assertSessionFree(session.id);
     const gateway = this.ctx.gatewayProvider();
     const model = await this.ctx.models.resolve(session);
 
-    const sse = openSse(req, reply);
-    try {
-      sse.send('start', { model });
+    const job = this.jobs.start(session.id, 'narrative_composed', {
+      meta: opts.meta,
+      formatError: (err) => {
+        req.log.error({ err }, 'Falha na geração da página composta');
+        return friendlyError(err);
+      },
+      run: async (handle) => {
+        handle.emit('start', { model, job_id: handle.id, kind: handle.kind });
 
-      const preserved = (opts.preservedParts ?? []).map((t) => t.trim());
-      const startIndex = preserved.length;
-      const generatedChunks: string[] = [...preserved];
-      let lastTrigger: NarratorResult['dialogue_trigger'] = { activate: false };
+        const preserved = (opts.preservedParts ?? []).map((t) => t.trim());
+        const startIndex = preserved.length;
+        const generatedChunks: string[] = [...preserved];
+        let lastTrigger: NarratorResult['dialogue_trigger'] = { activate: false };
 
-      if (preserved.length > 0) {
-        sse.send('chunk', { text: preserved.join('\n\n') });
-      }
+        if (preserved.length > 0) {
+          handle.emit('chunk', { text: preserved.join('\n\n') });
+        }
 
-      for (let i = startIndex; i < parts.length; i++) {
-        const partNumber = i + 1;
-        sse.send('status', {
-          phase: 'composed_part',
-          index: partNumber,
-          total: parts.length,
-          message: `Narrando parte ${partNumber} de ${parts.length}…`,
-        });
+        for (let i = startIndex; i < parts.length; i++) {
+          if (handle.signal.aborted) throw new JobCancelledError();
+          const partNumber = i + 1;
+          handle.emit('status', {
+            phase: 'composed_part',
+            index: partNumber,
+            total: parts.length,
+            message: `Narrando parte ${partNumber} de ${parts.length}…`,
+          });
 
-        const partInstruction = buildComposedPartInstruction({
-          partPrompt: parts[i]!,
-          partIndex: partNumber,
-          totalParts: parts.length,
-        });
+          const partInstruction = buildComposedPartInstruction({
+            partPrompt: parts[i]!,
+            partIndex: partNumber,
+            totalParts: parts.length,
+          });
 
-        const request = buildComposedNarratorRequest({
-          session,
-          archives: opts.archives,
-          precedingPages: opts.precedingPages,
-          sharedContext: opts.sharedContext,
-          generatedParts: generatedChunks,
-          partInstruction,
-        });
+          const request = buildComposedNarratorRequest({
+            session,
+            archives: opts.archives,
+            precedingPages: opts.precedingPages,
+            sharedContext: opts.sharedContext,
+            generatedParts: generatedChunks,
+            partInstruction,
+          });
 
-        let partResult: NarratorResult | undefined;
-        let sentSeparator = false;
-        // Cache ligado durante o lote: Parte 1 grava o prefixo (1.25x) e Partes 2..N leem a 0.05x.
-        for await (const ev of streamNarratorTurn(gateway, {
-          model,
-          request,
-          signal: sse.signal,
-          disableCache: false,
-        })) {
-          if (ev.type === 'chunk') {
-            if (i > 0 && !sentSeparator) {
-              sentSeparator = true;
-              sse.send('chunk', { text: '\n\n' });
+          let partResult: NarratorResult | undefined;
+          let sentSeparator = false;
+          for await (const ev of streamNarratorTurn(gateway, {
+            model,
+            request,
+            signal: handle.signal,
+            disableCache: false,
+          })) {
+            if (ev.type === 'chunk') {
+              if (i > 0 && !sentSeparator) {
+                sentSeparator = true;
+                handle.emit('chunk', { text: '\n\n' });
+              }
+              handle.emit('chunk', { text: ev.text });
+            } else {
+              partResult = ev.result;
             }
-            sse.send('chunk', { text: ev.text });
-          } else {
-            partResult = ev.result;
+          }
+          if (handle.signal.aborted) throw new JobCancelledError();
+          if (!partResult) throw new NarratorResponseError(`O Narrador não devolveu texto para a parte ${partNumber}.`);
+
+          generatedChunks.push(partResult.narrative_text.trim());
+          if (partNumber === parts.length) {
+            lastTrigger = partResult.dialogue_trigger;
           }
         }
-        if (sse.signal.aborted || !partResult) return;
 
-        generatedChunks.push(partResult.narrative_text.trim());
-        if (partNumber === parts.length) {
-          lastTrigger = partResult.dialogue_trigger;
+        const combinedText = generatedChunks.filter((t) => t.length > 0).join('\n\n');
+        const finalResult: NarratorResult = {
+          narrative_text: combinedText,
+          dialogue_trigger: lastTrigger,
+        };
+
+        const trigger = finalResult.dialogue_trigger;
+        if (trigger.activate && trigger.npc_names && trigger.npc_names.length > 0) {
+          const defaultPrompt = trigger.dynamic_system_prompt ?? '';
+          trigger.participants = trigger.npc_names.map((npcName) => ({
+            npc_name: npcName,
+            dynamic_system_prompt: defaultPrompt,
+          }));
+          trigger.dynamic_system_prompt = defaultPrompt;
         }
-      }
 
-      const combinedText = generatedChunks.filter((t) => t.length > 0).join('\n\n');
-      const finalResult: NarratorResult = {
-        narrative_text: combinedText,
-        dialogue_trigger: lastTrigger,
-      };
+        const outcome = opts.persist(finalResult, model, generatedChunks);
+        this.ctx.audio.autoStart(session, outcome.page);
 
-      const trigger = finalResult.dialogue_trigger;
-      if (trigger.activate && trigger.npc_names && trigger.npc_names.length > 0) {
-        const defaultPrompt = trigger.dynamic_system_prompt ?? '';
-        trigger.participants = trigger.npc_names.map((npcName) => ({
-          npc_name: npcName,
-          dynamic_system_prompt: defaultPrompt,
-        }));
-        trigger.dynamic_system_prompt = defaultPrompt;
-      }
+        const finalEvents: JobEvent[] = [
+          { event: 'page', data: { page: this.ctx.audio.decorate([outcome.page])[0], discarded: outcome.discarded } },
+        ];
+        if (outcome.dialogue) {
+          finalEvents.push({
+            event: 'dialogue_trigger',
+            data: { dialogue_id: outcome.dialogue.id, npc_name: outcome.dialogue.npc_name },
+          });
+        }
+        return { finalEvents };
+      },
+    });
 
-      const outcome = opts.persist(finalResult, model, generatedChunks);
-      this.ctx.audio.autoStart(session, outcome.page);
-      sse.send('page', { page: this.ctx.audio.decorate([outcome.page])[0], discarded: outcome.discarded });
-      if (outcome.dialogue) {
-        sse.send('dialogue_trigger', {
-          dialogue_id: outcome.dialogue.id,
-          npc_name: outcome.dialogue.npc_name,
-        });
-      }
-      sse.send('done', {});
-    } catch (err) {
-      if (!sse.signal.aborted) {
-        req.log.error({ err }, 'Falha na geração da página composta');
-        sse.send('error', { message: friendlyError(err) });
-      }
-    } finally {
-      sse.end();
-    }
+    await this.jobs.attachSse(session.id, req, reply, { job, replay: true });
   }
 
   /**
-   * Narra um diálogo (encerrar um diálogo ou "Narrar diálogo" numa página crua) via SSE (deve ser chamado
-   * dentro de `withClaim(session.id, ...)`). O Narrador escreve a prosa em volta das falas, que precisam
-   * voltar literais (`checkDialogueFidelity`); reprovado, tenta de novo até `MAX_NARRATION_ATTEMPTS` vezes
-   * (evento `retry`, o cliente esvazia o texto em tela). Esgotadas as tentativas: com `fallbackToRaw` grava
-   * a transcrição crua (`narration: 'fallback'`); sem ele, avisa por `error` e nada muda. Erros da API também
-   * não gravam nada.
-   * Eventos: `start`, `chunk`, `retry` {attempt, of}, `page` {page, discarded, narration}, `error`, `done`.
+   * Narra um diálogo (encerrar um diálogo ou "Narrar diálogo" numa página crua) via SSE em um job
+   * desacoplado da conexão HTTP.
    */
   async runDialoguePage(
     req: FastifyRequest,
@@ -293,80 +301,96 @@ export class TurnRunner {
       rawTranscript: string;
       precedingPages: Page[];
       fallbackToRaw: boolean;
+      kind?: Extract<JobKind, 'dialogue_conclude' | 'dialogue_narrate'>;
+      meta?: JobMeta;
       /** `text` é a prosa aprovada ou, no fallback, a transcrição crua; `model` é null no fallback. */
       persist: (text: string, model: string | null, narration: 'narrated' | 'fallback') => PersistOutcome;
     },
   ): Promise<void> {
     const { session } = opts;
+    this.assertSessionFree(session.id);
     const gateway = this.ctx.gatewayProvider();
     const model = await this.ctx.models.resolve(session);
 
-    const sse = openSse(req, reply);
-    try {
-      sse.send('start', { model });
-
-      let approved: string | undefined;
-      let missing: string[] = [];
-      let missingLines: string[] = [];
-      for (let attempt = 1; attempt <= MAX_NARRATION_ATTEMPTS && !approved; attempt++) {
-        if (attempt > 1) sse.send('retry', { attempt, of: MAX_NARRATION_ATTEMPTS });
-        sse.send('status', {
-          phase: 'narrating_dialogue',
-          attempt,
-          total: MAX_NARRATION_ATTEMPTS,
-          message:
-            attempt === 1
-              ? 'Transformando as falas do diálogo em prosa literária…'
-              : `Reescrevendo a página para preservar as falas (tentativa ${attempt} de ${MAX_NARRATION_ATTEMPTS})…`,
-        });
-        const request = buildDialoguePageRequest({
-          session,
-          archives: this.ctx.repos.archives.list(session.id),
-          precedingPages: opts.precedingPages,
-          rawTranscript: opts.rawTranscript,
-          previousMissing: missing,
-          previousMissingLines: missingLines,
-        });
-        let result: NarratorResult | undefined;
-        try {
-          for await (const ev of streamNarratorTurn(gateway, { model, request, signal: sse.signal })) {
-            if (ev.type === 'chunk') sse.send('chunk', { text: ev.text });
-            else result = ev.result;
-          }
-        } catch (err) {
-          if (!(err instanceof NarratorResponseError)) throw err;
-          missing = []; // JSON inválido conta como tentativa perdida
-          missingLines = [];
-          continue;
-        }
-        if (sse.signal.aborted) return;
-        if (!result) continue;
-        const check = checkDialogueFidelity(opts.rawTranscript, result.narrative_text);
-        if (check.ok) approved = result.narrative_text;
-        else {
-          missing = check.missing;
-          missingLines = check.missingLines;
-        }
-      }
-
-      if (!approved && !opts.fallbackToRaw) {
-        sse.send('error', {
-          message: `O Narrador não conseguiu manter as falas intactas em ${MAX_NARRATION_ATTEMPTS} tentativas. A página continua como estava; tente de novo.`,
-        });
-        return;
-      }
-      const narration = approved ? 'narrated' : 'fallback';
-      const outcome = opts.persist(approved ?? opts.rawTranscript, approved ? model : null, narration);
-      this.ctx.audio.autoStart(session, outcome.page);
-      sse.send('page', { page: this.ctx.audio.decorate([outcome.page])[0], discarded: outcome.discarded, narration });
-      sse.send('done', {});
-    } catch (err) {
-      if (!sse.signal.aborted) {
+    const job = this.jobs.start(session.id, opts.kind ?? 'dialogue_conclude', {
+      meta: opts.meta,
+      formatError: (err) => {
         req.log.error({ err }, 'Falha ao narrar o diálogo');
-        sse.send('error', { message: friendlyError(err) });
-      }
-    } finally {
-      sse.end();
-    }
+        return friendlyError(err);
+      },
+      run: async (handle) => {
+        handle.emit('start', { model, job_id: handle.id, kind: handle.kind });
+
+        let approved: string | undefined;
+        let missing: string[] = [];
+        let missingLines: string[] = [];
+        for (let attempt = 1; attempt <= MAX_NARRATION_ATTEMPTS && !approved; attempt++) {
+          if (handle.signal.aborted) throw new JobCancelledError();
+          if (attempt > 1) handle.emit('retry', { attempt, of: MAX_NARRATION_ATTEMPTS });
+          handle.emit('status', {
+            phase: 'narrating_dialogue',
+            attempt,
+            total: MAX_NARRATION_ATTEMPTS,
+            message:
+              attempt === 1
+                ? 'Transformando as falas do diálogo em prosa literária…'
+                : `Reescrevendo a página para preservar as falas (tentativa ${attempt} de ${MAX_NARRATION_ATTEMPTS})…`,
+          });
+          const request = buildDialoguePageRequest({
+            session,
+            archives: this.ctx.repos.archives.list(session.id),
+            precedingPages: opts.precedingPages,
+            rawTranscript: opts.rawTranscript,
+            previousMissing: missing,
+            previousMissingLines: missingLines,
+          });
+          let result: NarratorResult | undefined;
+          try {
+            for await (const ev of streamNarratorTurn(gateway, { model, request, signal: handle.signal })) {
+              if (ev.type === 'chunk') handle.emit('chunk', { text: ev.text });
+              else result = ev.result;
+            }
+          } catch (err) {
+            if (handle.signal.aborted || err instanceof JobCancelledError) throw new JobCancelledError();
+            if (!(err instanceof NarratorResponseError)) throw err;
+            missing = [];
+            missingLines = [];
+            continue;
+          }
+          if (handle.signal.aborted) throw new JobCancelledError();
+          if (!result) continue;
+          const check = checkDialogueFidelity(opts.rawTranscript, result.narrative_text);
+          if (check.ok) approved = result.narrative_text;
+          else {
+            missing = check.missing;
+            missingLines = check.missingLines;
+          }
+        }
+
+        if (!approved && !opts.fallbackToRaw) {
+          throw new GenerationError(
+            `O Narrador não conseguiu manter as falas intactas em ${MAX_NARRATION_ATTEMPTS} tentativas. A página continua como estava; tente de novo.`,
+          );
+        }
+        const narration = approved ? 'narrated' : 'fallback';
+        const outcome = opts.persist(approved ?? opts.rawTranscript, approved ? model : null, narration);
+        this.ctx.audio.autoStart(session, outcome.page);
+
+        return {
+          finalEvents: [
+            {
+              event: 'page',
+              data: {
+                page: this.ctx.audio.decorate([outcome.page])[0],
+                discarded: outcome.discarded,
+                narration,
+              },
+            },
+          ],
+        };
+      },
+    });
+
+    await this.jobs.attachSse(session.id, req, reply, { job, replay: true });
   }
 }

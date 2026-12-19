@@ -66,10 +66,44 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: AppContext): vo
       archives: repos.archives.list(session.id),
       archived_pages: repos.pages.listArchivedIndex(session.id),
       active_dialogue: active ? publicDialogue(active, repos.dialogues.listParticipants(active.id)) : null,
+      active_job: ctx.turns.jobs.getSnapshot(session.id),
       tts_enabled: ctx.audio.getSettings().enabled,
       hp_alert_percent: getHpAlertPercent((k) => repos.settings.get(k)),
     };
   });
+
+  // Reconecta ao stream SSE do job em andamento na sessão (sobrevive a F5 / troca de aba / outro dispositivo).
+  app.get<{ Params: { id: string } }>(
+    '/api/sessions/:id/active-job/stream',
+    { schema: { params: idParams } },
+    async (req, reply) => {
+      const session = requireSession(req.params.id);
+      const attached = await ctx.turns.jobs.attachSse(session.id, req, reply, { replay: true });
+      if (!attached) {
+        throw new HttpError(404, 'Nenhuma geração em andamento nesta sessão.');
+      }
+    },
+  );
+
+  // Cancela explicitamente o job em andamento nesta sessão (1 clique, atômico).
+  app.post<{ Params: { id: string } }>(
+    '/api/sessions/:id/active-job/cancel',
+    { schema: { params: idParams } },
+    async (req) => {
+      const session = requireSession(req.params.id);
+      return { cancelled: ctx.turns.jobs.cancel(session.id) };
+    },
+  );
+
+  // Dispensa um resultado pronto de modal (decomposição / compactação) ou erro retido em memória.
+  app.delete<{ Params: { id: string } }>(
+    '/api/sessions/:id/active-job',
+    { schema: { params: idParams } },
+    async (req) => {
+      const session = requireSession(req.params.id);
+      return { dismissed: ctx.turns.jobs.dismiss(session.id) };
+    },
+  );
 
   // Exporta a história como arquivo Markdown (download). Por padrão (`scope=all`) inclui também as
   // páginas já consumidas por volumes; `active` = só o que está no Tome; `archived` = só as dos volumes.

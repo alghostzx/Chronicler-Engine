@@ -1201,4 +1201,41 @@ describe('UI — sessão', () => {
     fmtSelect.dispatchEvent(new Event('change', { bubbles: true }));
     expect(epubBtn.getAttribute('aria-label')).toBe('Salvar Volume 1 em Markdown');
   });
+
+  it('retomada pós-F5: abre automaticamente o modal de decomposição quando o plano terminou em segundo plano', async () => {
+    let sessionId = '';
+    await boot({
+      withKey: true,
+      seed: (repos) => {
+        const s = repos.sessions.create({ title: 'Retomada F5', system_rules: 'r', world_context: 'w' });
+        sessionId = s.id;
+        return '#/';
+      },
+    });
+    // Dispara decomposição diretamente no servidor (como se tivesse terminado enquanto o usuário dava F5)
+    gateway.queue(
+      JSON.stringify({
+        shared_context: 'Contexto retomado após F5.',
+        parts: [
+          { title: 'Parte A', prompt: 'Sub A retomado.' },
+          { title: 'Parte B', prompt: 'Sub B retomado.' },
+        ],
+      }),
+    );
+    const res = await fetch(`/api/sessions/${sessionId}/narrative/decompose`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ player_instruction: 'Prompt longo original.' }),
+    });
+    expect(res.status).toBe(200);
+
+    // Agora navega para a sessão -> modal deve abrir automaticamente já preenchido!
+    location.hash = `#/s/${sessionId}`;
+    const ctxTa = await waitFor(
+      () => byLabel('Contexto compartilhado da sequência') as HTMLTextAreaElement | null,
+      'modal de decomposição reaberto automaticamente após F5',
+    );
+    expect(ctxTa.value).toBe('Contexto retomado após F5.');
+    expect((byLabel('Sub-prompt da Parte 1') as HTMLTextAreaElement).value).toBe('Sub A retomado.');
+  });
 });
