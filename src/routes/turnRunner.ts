@@ -153,7 +153,9 @@ export class TurnRunner {
   /**
    * Executa uma geração composta (N sub-prompts em sequência que se consolidam em 1 única página) via SSE.
    * Ativa o prompt cache automaticamente durante o lote (`disableCache: false`) para que as partes 2..N
-   * aproveitem o desconto de leitura (0.05x) do Gemini 4. Atômico: qualquer falha descarta tudo sem gravar.
+   * aproveitem o desconto de leitura (0.05x) do Gemini 4. Quando `preservedParts` é informado (regeneração
+   * em cascata a partir da Parte K), preserva as partes `1..(K-1)` e gera apenas `K..N`. Atômico: qualquer
+   * falha descarta tudo sem gravar.
    */
   async runComposed(
     req: FastifyRequest,
@@ -164,7 +166,9 @@ export class TurnRunner {
       precedingPages: Pick<Page, 'generated_text' | 'order_index'>[];
       parts: string[];
       sharedContext?: string;
-      persist: (result: NarratorResult, model: string) => PersistOutcome;
+      /** Textos já gerados das partes 1..(K-1) preservadas numa regeneração em cascata. */
+      preservedParts?: string[];
+      persist: (result: NarratorResult, model: string, generatedParts: string[]) => PersistOutcome;
     },
   ): Promise<void> {
     const { session, parts } = opts;
@@ -175,10 +179,16 @@ export class TurnRunner {
     try {
       sse.send('start', { model });
 
-      const generatedChunks: string[] = [];
+      const preserved = (opts.preservedParts ?? []).map((t) => t.trim());
+      const startIndex = preserved.length;
+      const generatedChunks: string[] = [...preserved];
       let lastTrigger: NarratorResult['dialogue_trigger'] = { activate: false };
 
-      for (let i = 0; i < parts.length; i++) {
+      if (preserved.length > 0) {
+        sse.send('chunk', { text: preserved.join('\n\n') });
+      }
+
+      for (let i = startIndex; i < parts.length; i++) {
         const partNumber = i + 1;
         sse.send('status', {
           phase: 'composed_part',
@@ -245,7 +255,7 @@ export class TurnRunner {
         trigger.dynamic_system_prompt = defaultPrompt;
       }
 
-      const outcome = opts.persist(finalResult, model);
+      const outcome = opts.persist(finalResult, model, generatedChunks);
       this.ctx.audio.autoStart(session, outcome.page);
       sse.send('page', { page: this.ctx.audio.decorate([outcome.page])[0], discarded: outcome.discarded });
       if (outcome.dialogue) {

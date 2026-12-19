@@ -1,6 +1,6 @@
 # Modelo de dados e migrações
 
-O SQLite roda localmente (por padrão em `./data/chronicler.db`; `/data/chronicler.db` no contêiner) com o driver síncrono `better-sqlite3`. A fonte da verdade do schema é [`src/db/schema.ts`](../src/db/schema.ts) (`SCHEMA_VERSION = 12`); este documento explica o que cada parte significa. Todos os IDs usam **UUIDv7** (RFC 9562).
+O SQLite roda localmente (por padrão em `./data/chronicler.db`; `/data/chronicler.db` no contêiner) com o driver síncrono `better-sqlite3`. A fonte da verdade do schema é [`src/db/schema.ts`](../src/db/schema.ts) (`SCHEMA_VERSION = 13`); este documento explica o que cada parte significa. Todos os IDs usam **UUIDv7** (RFC 9562).
 
 ## Tabelas
 
@@ -10,6 +10,7 @@ erDiagram
   sessions ||--o{ chronicle_archives : tem
   sessions ||--o{ dialogue_sessions : tem
   sessions ||--o{ share_covers : tem
+  narrative_pages ||--o{ narrative_page_parts : tem
   narrative_pages ||--o| page_audio : "tem (BLOB MP3)"
   narrative_pages ||--o{ page_audio_chunks : "tem (BLOBs WAV)"
   dialogue_sessions ||--o{ dialogue_participants : tem
@@ -24,6 +25,7 @@ Todas as tabelas filhas usam `ON DELETE CASCADE`: excluir uma sessão apaga pág
 | `app_settings` | Configurações globais em chave/valor: chave da API, modelo padrão, padrões de voz (`tts_*`), `narrator_cache` e `hp_alert_percent` |
 | `sessions` | Uma crônica: `title`, `system_rules`, `world_context`, `active_theme` (`medieval`, `aventura`, `cyberpunk`, `pos-apocaliptico`, `contemporaneo`), `token_limit` (1.000.000), `model` (`NULL` = padrão global), `tts_auto` (`NULL` = herda o padrão global; vale para páginas de prosa e de diálogo), `share_enabled` (`0`/`1`, irreversível depois de ligado), `draft_prompt` (rascunho salvo automaticamente do prompt de página nova na Doca) |
 | `narrative_pages` | As páginas do Tome (abaixo) |
+| `narrative_page_parts` | Sub-partes persistidas de páginas compostas (`part_index`, `title`, `prompt`, `generated_text`), permitindo edição direta por parte e regeneração em cascata |
 | `chronicle_archives` | Um volume por compactação: `volume_number`, `title` (título opcional do volume), `summary_text` (a sinopse revisada, injetada dinamicamente no contexto da IA) e a faixa `covered_page_start_index`…`covered_page_end_index`. `UNIQUE (session_id, volume_number)` |
 | `dialogue_sessions` | Diálogos com NPC(s): `npc_name` (resumo formatado dos nomes dos participantes), `player_name`, `dynamic_system_prompt`, `status` (`active`/`concluded`), `page_id` (a página em que virou), `redo_page_id` (página que um *Refazer* vai substituir), `pending_participant_id` e `pending_pass_turn` (ponto de retomada caso o turno de um NPC falhe no meio da rodada) |
 | `dialogue_participants` | NPCs participantes de cada diálogo em ordem de turno (`order_index`), com `npc_name` e `dynamic_system_prompt` individual (editável pelo autor durante o diálogo e preservado para *Refazer*) |
@@ -43,6 +45,7 @@ Todas as tabelas filhas usam `ON DELETE CASCADE`: excluir uma sessão apaga pág
 | `is_archived` | `1` depois de consumida por um volume: sai do contexto da IA, do HP e da próxima compactação, mas continua legível e exportável |
 | `kind`, `npc_name` | `narrative` ou `dialogue`; nome do NPC nas páginas de diálogo |
 | `raw_dialogue` | `1` = página de diálogo que ainda guarda a transcrição crua (antigas ou *fallback*); só essas ganham *Narrar diálogo* |
+| `shared_context` | Contexto compartilhado de uma página composta (vazio em páginas normais e anteriores à v13) |
 
 ### `page_audio`
 
@@ -92,6 +95,7 @@ O *runner* vive em [`src/db/connection.ts`](../src/db/connection.ts) e a lista o
 | 10 | UUIDv7 em todo o banco, compartilhamento por crônica (`sessions.share_enabled`) e cache de capas (`share_covers`) | v9 → v10: cria `share_enabled` e `share_covers`, converte retroativamente todos os UUIDv4 existentes em todas as tabelas para UUIDv7 preservando `created_at` e valida integridade com `PRAGMA foreign_key_check` |
 | 11 | Autosave do rascunho de prompt de página nova (`sessions.draft_prompt`) | v10 → v11: `ALTER TABLE sessions ADD COLUMN draft_prompt TEXT NOT NULL DEFAULT ''` |
 | 12 | Título opcional dos volumes (`chronicle_archives.title`) | v11 → v12: `ALTER TABLE chronicle_archives ADD COLUMN title TEXT NOT NULL DEFAULT ''` (sem alterar `world_context` existente) |
+| 13 | Sub-partes persistidas de páginas compostas (`narrative_pages.shared_context` + tabela `narrative_page_parts`) | v12 → v13: `ALTER TABLE narrative_pages ADD COLUMN shared_context TEXT NOT NULL DEFAULT ''` e cria `narrative_page_parts` + índice `idx_narrative_page_parts_page` (páginas existentes seguem como simples) |
 
 ### Como criar uma migração
 

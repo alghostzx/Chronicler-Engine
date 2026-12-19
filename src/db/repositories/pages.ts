@@ -1,10 +1,21 @@
 import type { Db } from '../connection.js';
-import type { ArchivedPageSummary, Page, PageKind } from '../types.js';
+import type { ArchivedPageSummary, Page, PageKind, PagePart } from '../types.js';
 import { uuidv7 } from '../uuidv7.js';
 
-type PageRow = Omit<Page, 'is_archived' | 'raw_dialogue'> & { is_archived: number | null; raw_dialogue: number };
+type PageRow = Omit<Page, 'is_archived' | 'raw_dialogue'> & {
+  is_archived: number | null;
+  raw_dialogue: number;
+};
 
-const toPage = (row: PageRow): Page => ({ ...row, is_archived: Boolean(row.is_archived), raw_dialogue: Boolean(row.raw_dialogue) });
+const SELECT_PAGE = `SELECT p.*, (SELECT COUNT(*) FROM narrative_page_parts pp WHERE pp.page_id = p.id) AS parts_count FROM narrative_pages p`;
+
+const toPage = (row: PageRow): Page => ({
+  ...row,
+  is_archived: Boolean(row.is_archived),
+  raw_dialogue: Boolean(row.raw_dialogue),
+  shared_context: row.shared_context ?? '',
+  parts_count: Number(row.parts_count ?? 0),
+});
 
 export interface AppendPageInput {
   player_instruction: string | null;
@@ -15,6 +26,14 @@ export interface AppendPageInput {
   npc_name?: string | null;
   /** Página de diálogo com a transcrição crua (ainda não narrada). */
   raw_dialogue?: boolean;
+  /** Contexto compartilhado de página composta (vazio para páginas normais). */
+  shared_context?: string;
+}
+
+export interface PagePartInput {
+  title?: string;
+  prompt: string;
+  generated_text: string;
 }
 
 export class PagesRepository {
@@ -22,7 +41,7 @@ export class PagesRepository {
 
   /**
    * Acrescenta uma página ao fim da sessão. O `order_index` considera também as páginas
-   * arquivados, de modo que os índices nunca são reutilizados após uma compactação.
+   * arquivadas, de modo que os índices nunca são reutilizados após uma compactação.
    */
   append(sessionId: string, input: AppendPageInput): Page {
     const id = uuidv7();
@@ -31,8 +50,8 @@ export class PagesRepository {
       .get(sessionId) as { max: number };
     this.db
       .prepare(
-        `INSERT INTO narrative_pages (id, session_id, order_index, player_instruction, generated_text, model_identifier, kind, npc_name, raw_dialogue)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO narrative_pages (id, session_id, order_index, player_instruction, generated_text, model_identifier, kind, npc_name, raw_dialogue, shared_context)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         id,
@@ -44,12 +63,13 @@ export class PagesRepository {
         input.kind ?? 'narrative',
         input.npc_name ?? null,
         input.raw_dialogue ? 1 : 0,
+        input.shared_context ?? '',
       );
     return this.get(id)!;
   }
 
   get(id: string): Page | undefined {
-    const row = this.db.prepare('SELECT * FROM narrative_pages WHERE id = ?').get(id) as PageRow | undefined;
+    const row = this.db.prepare(`${SELECT_PAGE} WHERE p.id = ?`).get(id) as PageRow | undefined;
     return row && toPage(row);
   }
 
@@ -57,9 +77,7 @@ export class PagesRepository {
   listActive(sessionId: string): Page[] {
     return (
       this.db
-        .prepare(
-          `SELECT * FROM narrative_pages WHERE session_id = ? AND is_archived = FALSE ORDER BY order_index ASC`,
-        )
+        .prepare(`${SELECT_PAGE} WHERE p.session_id = ? AND p.is_archived = FALSE ORDER BY p.order_index ASC`)
         .all(sessionId) as PageRow[]
     ).map(toPage);
   }
@@ -67,7 +85,7 @@ export class PagesRepository {
   listAll(sessionId: string): Page[] {
     return (
       this.db
-        .prepare('SELECT * FROM narrative_pages WHERE session_id = ? ORDER BY order_index ASC')
+        .prepare(`${SELECT_PAGE} WHERE p.session_id = ? ORDER BY p.order_index ASC`)
         .all(sessionId) as PageRow[]
     ).map(toPage);
   }
@@ -80,9 +98,9 @@ export class PagesRepository {
     return (
       this.db
         .prepare(
-          `SELECT * FROM narrative_pages
-           WHERE session_id = ? AND is_archived = TRUE AND order_index BETWEEN ? AND ?
-           ORDER BY order_index ASC`,
+          `${SELECT_PAGE}
+           WHERE p.session_id = ? AND p.is_archived = TRUE AND p.order_index BETWEEN ? AND ?
+           ORDER BY p.order_index ASC`,
         )
         .all(sessionId, from, to) as PageRow[]
     ).map(toPage);
@@ -103,9 +121,7 @@ export class PagesRepository {
   /** Última página ativa da sessão, se houver. */
   last(sessionId: string): Page | undefined {
     const row = this.db
-      .prepare(
-        `SELECT * FROM narrative_pages WHERE session_id = ? AND is_archived = FALSE ORDER BY order_index DESC LIMIT 1`,
-      )
+      .prepare(`${SELECT_PAGE} WHERE p.session_id = ? AND p.is_archived = FALSE ORDER BY p.order_index DESC LIMIT 1`)
       .get(sessionId) as PageRow | undefined;
     return row && toPage(row);
   }
@@ -130,6 +146,7 @@ export class PagesRepository {
       model_identifier?: string | null;
       raw_dialogue?: boolean;
       npc_name?: string | null;
+      shared_context?: string;
     },
   ): Page | undefined {
     this.db
@@ -138,6 +155,7 @@ export class PagesRepository {
          SET player_instruction = ?, generated_text = ?, model_identifier = ?,
              raw_dialogue = COALESCE(?, raw_dialogue),
              npc_name = COALESCE(?, npc_name),
+             shared_context = COALESCE(?, shared_context),
              updated_at = CURRENT_TIMESTAMP
          WHERE id = ?`,
       )
@@ -147,9 +165,71 @@ export class PagesRepository {
         input.model_identifier ?? null,
         input.raw_dialogue === undefined ? null : input.raw_dialogue ? 1 : 0,
         input.npc_name ?? null,
+        input.shared_context ?? null,
         id,
       );
     return this.get(id);
+  }
+
+  /** Lista as sub-partes de uma página composta em ordem (`part_index ASC`). */
+  listParts(pageId: string): PagePart[] {
+    return this.db
+      .prepare('SELECT * FROM narrative_page_parts WHERE page_id = ? ORDER BY part_index ASC')
+      .all(pageId) as PagePart[];
+  }
+
+  /** Substitui integralmente as sub-partes e o `shared_context` de uma página composta. */
+  replaceParts(pageId: string, sharedContext: string, parts: PagePartInput[]): PagePart[] {
+    this.db.prepare('DELETE FROM narrative_page_parts WHERE page_id = ?').run(pageId);
+    this.db
+      .prepare('UPDATE narrative_pages SET shared_context = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
+      .run(sharedContext, pageId);
+    const insert = this.db.prepare(
+      `INSERT INTO narrative_page_parts (id, page_id, part_index, title, prompt, generated_text)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+    );
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i]!;
+      insert.run(uuidv7(), pageId, i + 1, (part.title ?? '').trim(), part.prompt.trim(), part.generated_text.trim());
+    }
+    return this.listParts(pageId);
+  }
+
+  /** Remove todas as sub-partes e limpa `shared_context` (ex.: quando uma página composta vira página normal). */
+  clearParts(pageId: string): void {
+    this.db.prepare('DELETE FROM narrative_page_parts WHERE page_id = ?').run(pageId);
+    this.db
+      .prepare("UPDATE narrative_pages SET shared_context = '', updated_at = CURRENT_TIMESTAMP WHERE id = ?")
+      .run(pageId);
+  }
+
+  /**
+   * Atualiza o texto de uma ou mais sub-partes e reconstrói `narrative_pages.generated_text`
+   * concatenando todas as partes da página com `\n\n`.
+   */
+  updatePartTexts(
+    pageId: string,
+    updates: { id: string; generated_text: string }[],
+  ): { page: Page; parts: PagePart[] } | undefined {
+    const existing = this.listParts(pageId);
+    if (existing.length === 0) return undefined;
+    const byId = new Set(existing.map((p) => p.id));
+    for (const u of updates) {
+      if (!byId.has(u.id)) return undefined;
+    }
+    const stmt = this.db.prepare(
+      'UPDATE narrative_page_parts SET generated_text = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND page_id = ?',
+    );
+    for (const u of updates) {
+      stmt.run(u.generated_text.trim(), u.id, pageId);
+    }
+    const parts = this.listParts(pageId);
+    const combined = parts
+      .map((p) => p.generated_text.trim())
+      .filter((t) => t.length > 0)
+      .join('\n\n');
+    const page = this.updateText(pageId, combined)!;
+    return { page, parts };
   }
 
   /** Remove todas as páginas com `order_index` maior que o informado (docs/narrador.md#regeneração-com-truncamento). */

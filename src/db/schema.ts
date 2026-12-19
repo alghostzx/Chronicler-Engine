@@ -33,11 +33,14 @@
  *
  * Versão 12: título opcional dos volumes (`chronicle_archives.title`).
  *
+ * Versão 13: persistência das sub-partes de páginas compostas (`narrative_pages.shared_context` e
+ * tabela filha `narrative_page_parts`).
+ *
  * A partir da versão 4 o projeto (alpha) migra bancos existentes: ver `migrations.ts`. Esta constante
  * descreve o schema de um banco NOVO; a ordem das colunas acrescentadas é a mesma dos `ALTER TABLE`
  * da migração (um teste confere que os dois caminhos geram o mesmo schema).
  */
-export const SCHEMA_VERSION = 12;
+export const SCHEMA_VERSION = 13;
 
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS app_settings (
@@ -74,8 +77,22 @@ CREATE TABLE IF NOT EXISTS narrative_pages (
     kind TEXT NOT NULL DEFAULT 'narrative' CHECK (kind IN ('narrative', 'dialogue')),
     npc_name TEXT,
     raw_dialogue INTEGER NOT NULL DEFAULT 0 CHECK (raw_dialogue IN (0, 1)),
+    shared_context TEXT NOT NULL DEFAULT '',
     FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE CASCADE,
     UNIQUE (session_id, order_index)
+);
+
+CREATE TABLE IF NOT EXISTS narrative_page_parts (
+    id TEXT PRIMARY KEY,
+    page_id TEXT NOT NULL,
+    part_index INTEGER NOT NULL,
+    title TEXT NOT NULL DEFAULT '',
+    prompt TEXT NOT NULL,
+    generated_text TEXT NOT NULL,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (page_id) REFERENCES narrative_pages(id) ON DELETE CASCADE,
+    UNIQUE (page_id, part_index)
 );
 
 CREATE TABLE IF NOT EXISTS chronicle_archives (
@@ -176,4 +193,5 @@ CREATE TABLE IF NOT EXISTS share_covers (
 );
 
 CREATE INDEX IF NOT EXISTS idx_share_covers_session ON share_covers(session_id);
+CREATE INDEX IF NOT EXISTS idx_narrative_page_parts_page ON narrative_page_parts(page_id, part_index);
 `;

@@ -15,6 +15,12 @@ const composedPartsSchema = {
   items: { type: 'string', minLength: 1, maxLength: 20000 },
 };
 
+const composedPartTitlesSchema = {
+  type: 'array',
+  maxItems: 12,
+  items: { type: 'string', maxLength: 300 },
+};
+
 const instructionBody = {
   type: 'object',
   required: ['player_instruction'],
@@ -22,6 +28,7 @@ const instructionBody = {
   properties: {
     player_instruction: { type: 'string', minLength: 1, maxLength: 20000 },
     composed_parts: composedPartsSchema,
+    composed_part_titles: composedPartTitlesSchema,
     composed_shared_context: { type: 'string', maxLength: 20000 },
   },
 };
@@ -95,7 +102,12 @@ export function registerNarrativeRoutes(app: FastifyInstance, ctx: AppContext): 
   // --- Próxima página -------------------------------------------------------------------
   app.post<{
     Params: { id: string };
-    Body: { player_instruction: string; composed_parts?: string[]; composed_shared_context?: string };
+    Body: {
+      player_instruction: string;
+      composed_parts?: string[];
+      composed_part_titles?: string[];
+      composed_shared_context?: string;
+    };
   }>(
     '/api/sessions/:id/narrative/next',
     { schema: { params: idParams, body: instructionBody } },
@@ -111,18 +123,8 @@ export function registerNarrativeRoutes(app: FastifyInstance, ctx: AppContext): 
 
         const precedingPages = repos.pages.listActive(session.id);
         const archives = repos.archives.list(session.id);
-        const persist = (result: Parameters<Parameters<typeof turns.run>[2]['persist']>[0], model: string) =>
-          repos.transaction(() => {
-            const page = repos.pages.append(session.id, {
-              player_instruction: instruction,
-              generated_text: result.narrative_text,
-              model_identifier: model,
-            });
-            const dialogue = turns.maybeCreateDialogue(session.id, result);
-            repos.sessions.setDraftPrompt(session.id, '');
-            repos.sessions.touch(session.id);
-            return { page, discarded: 0, dialogue };
-          });
+        const sharedContext = (req.body.composed_shared_context ?? '').trim();
+        const partTitles = req.body.composed_part_titles ?? [];
 
         if (composedParts) {
           await turns.runComposed(req, reply, {
@@ -130,8 +132,30 @@ export function registerNarrativeRoutes(app: FastifyInstance, ctx: AppContext): 
             archives,
             precedingPages,
             parts: composedParts,
-            sharedContext: req.body.composed_shared_context,
-            persist,
+            sharedContext,
+            persist: (result, model, generatedParts) =>
+              repos.transaction(() => {
+                const inserted = repos.pages.append(session.id, {
+                  player_instruction: instruction,
+                  generated_text: result.narrative_text,
+                  model_identifier: model,
+                  shared_context: sharedContext,
+                });
+                repos.pages.replaceParts(
+                  inserted.id,
+                  sharedContext,
+                  composedParts.map((prompt, idx) => ({
+                    title: (partTitles[idx] ?? '').trim() || `Parte ${idx + 1}`,
+                    prompt,
+                    generated_text: generatedParts[idx] ?? '',
+                  })),
+                );
+                const page = repos.pages.get(inserted.id)!;
+                const dialogue = turns.maybeCreateDialogue(session.id, result);
+                repos.sessions.setDraftPrompt(session.id, '');
+                repos.sessions.touch(session.id);
+                return { page, discarded: 0, dialogue };
+              }),
           });
           return;
         }
@@ -145,9 +169,76 @@ export function registerNarrativeRoutes(app: FastifyInstance, ctx: AppContext): 
             precedingPages,
             playerInstruction: instruction,
           }),
-          persist,
+          persist: (result, model) =>
+            repos.transaction(() => {
+              const page = repos.pages.append(session.id, {
+                player_instruction: instruction,
+                generated_text: result.narrative_text,
+                model_identifier: model,
+              });
+              const dialogue = turns.maybeCreateDialogue(session.id, result);
+              repos.sessions.setDraftPrompt(session.id, '');
+              repos.sessions.touch(session.id);
+              return { page, discarded: 0, dialogue };
+            }),
         });
       });
+    },
+  );
+
+  // --- Sub-partes de página composta --------------------------------------------------------
+  app.get<{ Params: { id: string } }>(
+    '/api/narrative/pages/:id/parts',
+    { schema: { params: idParams } },
+    async (req) => {
+      const page = getPage(req.params.id);
+      return {
+        page_id: page.id,
+        shared_context: page.shared_context,
+        parts: repos.pages.listParts(page.id),
+      };
+    },
+  );
+
+  app.put<{ Params: { id: string }; Body: { parts: { id: string; generated_text: string }[] } }>(
+    '/api/narrative/pages/:id/parts',
+    {
+      schema: {
+        params: idParams,
+        body: {
+          type: 'object',
+          required: ['parts'],
+          additionalProperties: false,
+          properties: {
+            parts: {
+              type: 'array',
+              minItems: 1,
+              maxItems: 12,
+              items: {
+                type: 'object',
+                required: ['id', 'generated_text'],
+                additionalProperties: false,
+                properties: {
+                  id: { type: 'string', minLength: 1 },
+                  generated_text: { type: 'string', minLength: 1 },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+    async (req) => {
+      const page = getPage(req.params.id);
+      assertNotArchived(page, 'editadas');
+      assertNotBusy(turns, page.session_id);
+      const updated = repos.transaction(() => repos.pages.updatePartTexts(page.id, req.body.parts));
+      if (!updated) {
+        throw new HttpError(400, 'Sub-parte inválida ou página não possui partes salvas.');
+      }
+      repos.sessions.touch(page.session_id);
+      audio.invalidate(page.id);
+      return { page: audio.decorate([updated.page])[0], parts: updated.parts };
     },
   );
 
@@ -184,7 +275,9 @@ export function registerNarrativeRoutes(app: FastifyInstance, ctx: AppContext): 
       player_instruction: string;
       confirm_truncate?: boolean;
       composed_parts?: string[];
+      composed_part_titles?: string[];
       composed_shared_context?: string;
+      start_part_index?: number;
     };
   }>(
     '/api/narrative/pages/:id/regenerate',
@@ -199,7 +292,9 @@ export function registerNarrativeRoutes(app: FastifyInstance, ctx: AppContext): 
             player_instruction: { type: 'string', minLength: 1, maxLength: 20000 },
             confirm_truncate: { type: 'boolean' },
             composed_parts: composedPartsSchema,
+            composed_part_titles: composedPartTitlesSchema,
             composed_shared_context: { type: 'string', maxLength: 20000 },
+            start_part_index: { type: 'integer', minimum: 1, maximum: 13 },
           },
         },
       },
@@ -232,34 +327,62 @@ export function registerNarrativeRoutes(app: FastifyInstance, ctx: AppContext): 
 
         const precedingPages = active.filter((b) => b.order_index < page.order_index);
         const archives = repos.archives.list(session.id);
-        const persist = (result: Parameters<Parameters<typeof turns.run>[2]['persist']>[0], model: string) => {
-          const outcome = repos.transaction(() => {
-            const discarded = repos.pages.deleteAfter(session.id, page.order_index);
-            const updated = repos.pages.replaceGeneration(page.id, {
-              player_instruction: instruction,
-              generated_text: result.narrative_text,
-              model_identifier: model,
-            })!;
-            // Páginas posteriores caem por CASCADE; esta continua (mesmo id), então o áudio
-            // dela é apagado explicitamente.
-            repos.audio.delete(page.id);
-            const dialogue = turns.maybeCreateDialogue(session.id, result);
-            repos.sessions.touch(session.id);
-            return { page: updated, discarded, dialogue };
-          });
-          audio.cancelMany([page.id, ...following.map((p) => p.id)]);
-          repos.audio.reclaim();
-          return outcome;
-        };
+        const sharedContext = (req.body.composed_shared_context ?? '').trim();
+        const partTitles = req.body.composed_part_titles ?? [];
 
         if (composedParts) {
+          const startPartIndex = req.body.start_part_index ?? 1;
+          if (startPartIndex > composedParts.length + 1) {
+            throw new HttpError(400, 'Índice inicial de cascata inválido para a quantidade de partes informada.');
+          }
+          let preservedParts: string[] = [];
+          if (startPartIndex > 1) {
+            const existingParts = repos.pages.listParts(page.id);
+            const preserveCount = Math.min(startPartIndex - 1, composedParts.length);
+            if (existingParts.length < preserveCount) {
+              throw new HttpError(
+                400,
+                'A página não possui partes anteriores salvas suficientes para retomar a partir deste índice.',
+              );
+            }
+            preservedParts = existingParts.slice(0, preserveCount).map((p) => p.generated_text);
+          }
+
           await turns.runComposed(req, reply, {
             session,
             archives,
             precedingPages,
             parts: composedParts,
-            sharedContext: req.body.composed_shared_context,
-            persist,
+            sharedContext,
+            preservedParts,
+            persist: (result, model, generatedParts) => {
+              const outcome = repos.transaction(() => {
+                const discarded = repos.pages.deleteAfter(session.id, page.order_index);
+                repos.pages.replaceGeneration(page.id, {
+                  player_instruction: instruction,
+                  generated_text: result.narrative_text,
+                  model_identifier: model,
+                  shared_context: sharedContext,
+                });
+                repos.pages.replaceParts(
+                  page.id,
+                  sharedContext,
+                  composedParts.map((prompt, idx) => ({
+                    title: (partTitles[idx] ?? '').trim() || `Parte ${idx + 1}`,
+                    prompt,
+                    generated_text: generatedParts[idx] ?? '',
+                  })),
+                );
+                const updated = repos.pages.get(page.id)!;
+                repos.audio.delete(page.id);
+                const dialogue = turns.maybeCreateDialogue(session.id, result);
+                repos.sessions.touch(session.id);
+                return { page: updated, discarded, dialogue };
+              });
+              audio.cancelMany([page.id, ...following.map((p) => p.id)]);
+              repos.audio.reclaim();
+              return outcome;
+            },
           });
           return;
         }
@@ -276,7 +399,27 @@ export function registerNarrativeRoutes(app: FastifyInstance, ctx: AppContext): 
           }),
           // Só chega aqui depois de a IA responder com sucesso: o DELETE e o UPDATE ocorrem
           // numa única transação, então uma falha de geração nunca apaga dados (docs/narrador.md#regeneração-com-truncamento).
-          persist,
+          persist: (result, model) => {
+            const outcome = repos.transaction(() => {
+              const discarded = repos.pages.deleteAfter(session.id, page.order_index);
+              repos.pages.clearParts(page.id);
+              const updated = repos.pages.replaceGeneration(page.id, {
+                player_instruction: instruction,
+                generated_text: result.narrative_text,
+                model_identifier: model,
+                shared_context: '',
+              })!;
+              // Páginas posteriores caem por CASCADE; esta continua (mesmo id), então o áudio
+              // dela é apagado explicitamente.
+              repos.audio.delete(page.id);
+              const dialogue = turns.maybeCreateDialogue(session.id, result);
+              repos.sessions.touch(session.id);
+              return { page: updated, discarded, dialogue };
+            });
+            audio.cancelMany([page.id, ...following.map((p) => p.id)]);
+            repos.audio.reclaim();
+            return outcome;
+          },
         });
       });
     },
