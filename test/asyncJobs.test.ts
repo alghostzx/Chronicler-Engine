@@ -295,4 +295,51 @@ describe('Jobs assíncronos no servidor (desconexão, reconexão SSE e cancelame
     const body = await p;
     expect(parseSse(body).some((e) => e.event === 'page')).toBe(true);
   });
+
+  it('página composta sobrevive a desconexão durante a Parte 1, grava ambas as partes e aceita reconexão na Parte 2', async () => {
+    const { repos, session, base, ctrl } = await setupServer();
+
+    const ac1 = new AbortController();
+    const req1 = fetch(`${base}/api/sessions/${session.id}/narrative/next`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+      body: JSON.stringify({
+        player_instruction: 'Prompt composto longo.',
+        composed_shared_context: 'Contexto compartilhado.',
+        composed_parts: ['Sub 1', 'Sub 2'],
+        composed_part_titles: ['Abertura', 'Conclusão'],
+      }),
+      signal: ac1.signal,
+    }).catch(() => null);
+
+    const turn1 = await waitFor(() => ctrl.pending[0]);
+    turn1.push('{"narrative_text":"Prosa da Parte 1.","dialogue_trigger":{"activate":false}}');
+    // Simula queda do proxy exatamente enquanto a Parte 1 termina e a Parte 2 começa
+    ac1.abort();
+    await req1;
+    turn1.end();
+
+    // Parte 2 inicia automaticamente no servidor mesmo sem cliente conectado!
+    const turn2 = await waitFor(() => ctrl.pending[1]);
+    expect(turn2.aborted()).toBe(false);
+
+    // Cliente reconecta durante a Parte 2
+    const stream2 = await fetch(`${base}/api/sessions/${session.id}/active-job/stream`, {
+      headers: { Accept: 'text/event-stream' },
+    });
+    expect(stream2.status).toBe(200);
+
+    turn2.push('{"narrative_text":"Prosa da Parte 2.","dialogue_trigger":{"activate":false}}');
+    turn2.end();
+
+    const body2 = await stream2.text();
+    const events2 = parseSse(body2);
+    expect(events2.some((e) => e.event === 'page')).toBe(true);
+
+    const pages = repos.pages.listActive(session.id);
+    expect(pages).toHaveLength(1);
+    expect(pages[0]!.parts_count).toBe(2);
+    expect(pages[0]!.generated_text).toBe('Prosa da Parte 1.\n\nProsa da Parte 2.');
+    expect(repos.pages.listParts(pages[0]!.id).map((p) => p.title)).toEqual(['Abertura', 'Conclusão']);
+  });
 });

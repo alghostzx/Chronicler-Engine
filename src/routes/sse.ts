@@ -28,9 +28,24 @@ export function openSse(req: FastifyRequest, reply: FastifyReply): SseStream {
   raw.write(': stream aberto\n\n');
 
   const controller = new AbortController();
+  const cleanup = () => {
+    clearInterval(keepAliveTimer);
+  };
   raw.on('close', () => {
+    cleanup();
     if (!raw.writableFinished) controller.abort();
   });
+
+  // Keep-alive periódico (15 s): impede que reverse proxies (ex.: Nginx/Traefik com timeout de 60 s)
+  // cortem o stream SSE enquanto o modelo está pensando antes do 1º token de cada parte.
+  const keepAliveTimer = setInterval(() => {
+    if (raw.writableEnded || raw.destroyed) {
+      cleanup();
+      return;
+    }
+    raw.write(': keep-alive\n\n');
+  }, 15_000);
+  keepAliveTimer.unref?.();
 
   // Comentário SSE de 2 KB após eventos de status/controle: força proxies e buffers HTTP/2 a
   // despacharem o pacote imediatamente ao navegador, sem esperar o fim da próxima chamada à IA.
@@ -50,6 +65,7 @@ export function openSse(req: FastifyRequest, reply: FastifyReply): SseStream {
       raw.write(': keep-alive\n\n');
     },
     end() {
+      cleanup();
       if (!raw.writableEnded) raw.end();
     },
   };

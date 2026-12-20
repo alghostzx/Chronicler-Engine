@@ -320,6 +320,9 @@ export function openDecomposeModal(opts: DecomposeModalOptions): void {
             toast('Mantenha ao menos 2 partes preenchidas para a página composta.', 'error');
             return;
           }
+          // A confirmação inicia um novo job que já substitui o resultado retido no servidor;
+          // evita um DELETE /active-job concorrente e desnecessário.
+          hasServerResult = false;
           modal.close();
           opts.onConfirm({
             parts: valid.map((p) => p.prompt),

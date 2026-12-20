@@ -753,57 +753,116 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
 
     let gotPage = false;
     let newDialogue = false;
-    try {
-      await streamTurn(
-        url,
-        body,
-        {
-          onChunk: (text) => {
-            if (!ghost) return;
-            ghost.text += text;
-            const follow = nearBottom();
-            if (ghostTextEl) ghostTextEl.textContent = ghost.text;
-            if (follow) scrollToEnd();
-          },
-          onStatus: (st) => {
-            if (!ghost) return;
-            ghost.status = st.message;
-            if (st.phase === 'generating_brain') {
-              ghost.preparingDialogue = true;
-              if (st.npc_names && st.npc_names.length > 0) ghost.dialogueNpcs = st.npc_names;
-              else if (st.npc_name && !ghost.dialogueNpcs) ghost.dialogueNpcs = [st.npc_name];
-              if (st.index !== undefined) ghost.brainIndex = st.index;
-              if (st.total !== undefined) ghost.brainTotal = st.total;
-              renderTome(true);
-              renderDock();
-              return;
-            }
-            if (ghostStatusEl) ghostStatusEl.textContent = st.message;
-          },
-          onRetry: (attempt, of) => {
-            // O Narrador alterou alguma fala: a prosa anterior foi descartada e ele escreve de novo.
-            if (ghost) {
-              ghost.text = '';
-              ghost.status = `Reescrevendo a página para preservar as falas (tentativa ${attempt} de ${of})…`;
-            }
+    const prevCount = detail.pages.length;
+    const prevLastId = detail.pages.at(-1)?.id ?? null;
+    const prevReplaceUpdated = replaceId ? detail.pages.find((p) => p.id === replaceId)?.updated_at ?? null : null;
+    const prevDialogueId = detail.active_dialogue?.id ?? null;
+
+    const makeHandlers = (resetTextOnStart: boolean) => {
+      let pendingReset = resetTextOnStart;
+      return {
+        onStart: () => {
+          if (pendingReset && ghost) {
+            pendingReset = false;
+            ghost.text = '';
             if (ghostTextEl) ghostTextEl.textContent = '';
-            if (ghostStatusEl && ghost) ghostStatusEl.textContent = ghost.status;
-            toast(`O Narrador alterou uma fala; reescrevendo a página (tentativa ${attempt} de ${of})…`, 'info');
-          },
-          onPage: (_page, _discarded, narration) => {
-            gotPage = true;
-            if (narration === 'fallback') {
-              toast('O Narrador não conseguiu manter as falas intactas; a conversa foi salva como transcrição. Use “Narrar diálogo” na página para tentar de novo.', 'info');
-            }
-          },
-          onDialogueTrigger: () => {
-            newDialogue = true;
-          },
-          onCancelled: () => toast('Geração cancelada.', 'info'),
-          onError: (message) => toast(message, 'error'),
+          }
         },
-        controller.signal,
-      );
+        onChunk: (text: string) => {
+          if (!ghost) return;
+          ghost.text += text;
+          const follow = nearBottom();
+          if (ghostTextEl) ghostTextEl.textContent = ghost.text;
+          if (follow) scrollToEnd();
+        },
+        onStatus: (st: {
+          phase: string;
+          message: string;
+          npc_name?: string;
+          npc_names?: string[];
+          index?: number;
+          total?: number;
+        }) => {
+          if (!ghost) return;
+          ghost.status = st.message;
+          if (st.phase === 'generating_brain') {
+            ghost.preparingDialogue = true;
+            if (st.npc_names && st.npc_names.length > 0) ghost.dialogueNpcs = st.npc_names;
+            else if (st.npc_name && !ghost.dialogueNpcs) ghost.dialogueNpcs = [st.npc_name];
+            if (st.index !== undefined) ghost.brainIndex = st.index;
+            if (st.total !== undefined) ghost.brainTotal = st.total;
+            renderTome(true);
+            renderDock();
+            return;
+          }
+          if (ghostStatusEl) ghostStatusEl.textContent = st.message;
+        },
+        onRetry: (attempt: number, of: number) => {
+          // O Narrador alterou alguma fala: a prosa anterior foi descartada e ele escreve de novo.
+          if (ghost) {
+            ghost.text = '';
+            ghost.status = `Reescrevendo a página para preservar as falas (tentativa ${attempt} de ${of})…`;
+          }
+          if (ghostTextEl) ghostTextEl.textContent = '';
+          if (ghostStatusEl && ghost) ghostStatusEl.textContent = ghost.status;
+          toast(`O Narrador alterou uma fala; reescrevendo a página (tentativa ${attempt} de ${of})…`, 'info');
+        },
+        onPage: (_page: Page, _discarded: number, narration?: 'narrated' | 'fallback') => {
+          gotPage = true;
+          if (narration === 'fallback') {
+            toast('O Narrador não conseguiu manter as falas intactas; a conversa foi salva como transcrição. Use “Narrar diálogo” na página para tentar de novo.', 'info');
+          }
+        },
+        onDialogueTrigger: () => {
+          newDialogue = true;
+        },
+        onCancelled: () => toast('Geração cancelada.', 'info'),
+        onError: (message: string) => toast(message, 'error'),
+      };
+    };
+
+    try {
+      let res = await streamTurn(url, body, makeHandlers(false), controller.signal, { suppressDisconnectError: true });
+      const backoffs = [500, 1200, 2000, 3000, 4000];
+      for (let attempt = 0; res.disconnected && !disposed && !controller.signal.aborted && attempt < backoffs.length; attempt++) {
+        if (ghost) {
+          ghost.status = 'Conexão oscilou — reconectando ao servidor…';
+          const el = ghostStatusEl as HTMLElement | null;
+          if (el) el.textContent = ghost.status;
+        }
+        await new Promise((r) => setTimeout(r, backoffs[attempt]));
+        if (disposed || controller.signal.aborted) break;
+        let fresh: SessionDetail;
+        try {
+          fresh = await api<SessionDetail>('GET', `/api/sessions/${sessionId}`);
+        } catch {
+          continue;
+        }
+        if (fresh.active_job?.status === 'running') {
+          res = await streamActiveJob(sessionId, makeHandlers(true), controller.signal, { suppressDisconnectError: true });
+          continue;
+        }
+        if (fresh.active_job?.status === 'error') {
+          toast(fresh.active_job.error ?? 'A geração falhou.', 'error');
+          void dismissActiveJob(sessionId).catch(() => undefined);
+          res = { ok: false, cancelled: false, disconnected: false };
+          break;
+        }
+        const changed =
+          fresh.pages.length !== prevCount ||
+          (fresh.pages.at(-1)?.id ?? null) !== prevLastId ||
+          (replaceId !== undefined && fresh.pages.find((p) => p.id === replaceId)?.updated_at !== prevReplaceUpdated) ||
+          (fresh.active_dialogue?.id ?? null) !== prevDialogueId;
+        if (changed) {
+          gotPage = true;
+          if (fresh.active_dialogue) newDialogue = true;
+          res = { ok: true, cancelled: false, disconnected: false };
+        }
+        break;
+      }
+      if (res.disconnected && !disposed && !controller.signal.aborted && !gotPage) {
+        toast('A conexão com o servidor foi interrompida.', 'error');
+      }
     } catch (err) {
       toast(err instanceof ApiError ? (err.code === 'missing_api_key' ? 'Configure a chave da API em “Opções”, no menu inicial.' : err.message) : 'Falha inesperada.', 'error');
     }
@@ -1196,52 +1255,98 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
 
     let gotPage = false;
     let newDialogue = false;
-    let resetOnReplay = true;
-    try {
-      await streamActiveJob(
-        sessionId,
-        {
-          onStart: () => {
-            if (resetOnReplay && ghost) {
-              resetOnReplay = false;
-              ghost.text = '';
-              if (ghostTextEl) ghostTextEl.textContent = '';
-            }
-          },
-          onChunk: (chunk) => {
-            if (!ghost) return;
-            ghost.text += chunk;
-            const follow = nearBottom();
-            if (ghostTextEl) ghostTextEl.textContent = ghost.text;
-            if (follow) scrollToEnd();
-          },
-          onStatus: (st) => {
-            if (!ghost) return;
-            ghost.status = st.message;
-            if (ghostStatusEl) ghostStatusEl.textContent = st.message;
-          },
-          onRetry: (attempt, of) => {
-            if (ghost) {
-              ghost.text = '';
-              ghost.status = `Reescrevendo a página para preservar as falas (tentativa ${attempt} de ${of})…`;
-            }
+    const prevCount = detail.pages.length;
+    const prevLastId = detail.pages.at(-1)?.id ?? null;
+    const replaceId = job.meta.replace_id;
+    const prevReplaceUpdated = replaceId ? detail.pages.find((p) => p.id === replaceId)?.updated_at ?? null : null;
+    const prevDialogueId = detail.active_dialogue?.id ?? null;
+
+    const makeResumeHandlers = () => {
+      let resetOnReplay = true;
+      return {
+        onStart: () => {
+          if (resetOnReplay && ghost) {
+            resetOnReplay = false;
+            ghost.text = '';
             if (ghostTextEl) ghostTextEl.textContent = '';
-            if (ghostStatusEl && ghost) ghostStatusEl.textContent = ghost.status;
-          },
-          onPage: (_page, _discarded, narration) => {
-            gotPage = true;
-            if (narration === 'fallback') {
-              toast('O Narrador não conseguiu manter as falas intactas; a conversa foi salva como transcrição. Use “Narrar diálogo” na página para tentar de novo.', 'info');
-            }
-          },
-          onDialogueTrigger: () => {
-            newDialogue = true;
-          },
-          onCancelled: () => toast('Geração cancelada.', 'info'),
-          onError: (msg) => toast(msg, 'error'),
+          }
         },
-        controller.signal,
-      );
+        onChunk: (chunk: string) => {
+          if (!ghost) return;
+          ghost.text += chunk;
+          const follow = nearBottom();
+          if (ghostTextEl) ghostTextEl.textContent = ghost.text;
+          if (follow) scrollToEnd();
+        },
+        onStatus: (st: { message: string }) => {
+          if (!ghost) return;
+          ghost.status = st.message;
+          if (ghostStatusEl) ghostStatusEl.textContent = st.message;
+        },
+        onRetry: (attempt: number, of: number) => {
+          if (ghost) {
+            ghost.text = '';
+            ghost.status = `Reescrevendo a página para preservar as falas (tentativa ${attempt} de ${of})…`;
+          }
+          if (ghostTextEl) ghostTextEl.textContent = '';
+          if (ghostStatusEl && ghost) ghostStatusEl.textContent = ghost.status;
+        },
+        onPage: (_page: Page, _discarded: number, narration?: 'narrated' | 'fallback') => {
+          gotPage = true;
+          if (narration === 'fallback') {
+            toast('O Narrador não conseguiu manter as falas intactas; a conversa foi salva como transcrição. Use “Narrar diálogo” na página para tentar de novo.', 'info');
+          }
+        },
+        onDialogueTrigger: () => {
+          newDialogue = true;
+        },
+        onCancelled: () => toast('Geração cancelada.', 'info'),
+        onError: (msg: string) => toast(msg, 'error'),
+      };
+    };
+
+    try {
+      let res = await streamActiveJob(sessionId, makeResumeHandlers(), controller.signal, { suppressDisconnectError: true });
+      const backoffs = [500, 1200, 2000, 3000, 4000];
+      for (let attempt = 0; res.disconnected && !disposed && !controller.signal.aborted && attempt < backoffs.length; attempt++) {
+        if (ghost) {
+          ghost.status = 'Conexão oscilou — reconectando ao servidor…';
+          const el = ghostStatusEl as HTMLElement | null;
+          if (el) el.textContent = ghost.status;
+        }
+        await new Promise((r) => setTimeout(r, backoffs[attempt]));
+        if (disposed || controller.signal.aborted) break;
+        let fresh: SessionDetail;
+        try {
+          fresh = await api<SessionDetail>('GET', `/api/sessions/${sessionId}`);
+        } catch {
+          continue;
+        }
+        if (fresh.active_job?.status === 'running') {
+          res = await streamActiveJob(sessionId, makeResumeHandlers(), controller.signal, { suppressDisconnectError: true });
+          continue;
+        }
+        if (fresh.active_job?.status === 'error') {
+          toast(fresh.active_job.error ?? 'A geração falhou.', 'error');
+          void dismissActiveJob(sessionId).catch(() => undefined);
+          res = { ok: false, cancelled: false, disconnected: false };
+          break;
+        }
+        const changed =
+          fresh.pages.length !== prevCount ||
+          (fresh.pages.at(-1)?.id ?? null) !== prevLastId ||
+          (replaceId !== undefined && fresh.pages.find((p) => p.id === replaceId)?.updated_at !== prevReplaceUpdated) ||
+          (fresh.active_dialogue?.id ?? null) !== prevDialogueId;
+        if (changed) {
+          gotPage = true;
+          if (fresh.active_dialogue) newDialogue = true;
+          res = { ok: true, cancelled: false, disconnected: false };
+        }
+        break;
+      }
+      if (res.disconnected && !disposed && !controller.signal.aborted && !gotPage) {
+        toast('A conexão com o servidor foi interrompida.', 'error');
+      }
     } catch (err) {
       if (!disposed) toast((err as Error).message, 'error');
     }

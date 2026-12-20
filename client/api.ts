@@ -321,7 +321,8 @@ async function consumeTurnStream(
   res: Response,
   handlers: TurnHandlers,
   signal?: AbortSignal,
-): Promise<{ ok: boolean; cancelled: boolean }> {
+  suppressDisconnectError = false,
+): Promise<{ ok: boolean; cancelled: boolean; disconnected: boolean }> {
   if (!res.ok) throw await toApiError(res);
   if (!res.body) throw new ApiError('Resposta sem corpo.', res.status);
 
@@ -391,11 +392,17 @@ async function consumeTurnStream(
       for (const m of parser.feed(decoder.decode(value, { stream: true }))) dispatch(m.event, m.data);
     }
   } catch {
-    if (!signal?.aborted && !sawError && !sawCancelled) handlers.onError?.('A conexão com o servidor foi interrompida.');
-    return { ok: false, cancelled: sawCancelled };
+    const disconnected = !signal?.aborted && !sawError && !sawCancelled;
+    if (disconnected && !suppressDisconnectError) {
+      handlers.onError?.('A conexão com o servidor foi interrompida.');
+    }
+    return { ok: false, cancelled: sawCancelled, disconnected };
   }
-  if (!ok && !sawError && !sawCancelled && !signal?.aborted) handlers.onError?.('A geração terminou sem resposta.');
-  return { ok, cancelled: sawCancelled };
+  const disconnected = !ok && !sawError && !sawCancelled && !signal?.aborted;
+  if (disconnected && !suppressDisconnectError) {
+    handlers.onError?.('A geração terminou sem resposta.');
+  }
+  return { ok, cancelled: sawCancelled, disconnected };
 }
 
 /**
@@ -407,7 +414,8 @@ export async function streamTurn(
   body: unknown,
   handlers: TurnHandlers,
   signal?: AbortSignal,
-): Promise<{ ok: boolean; cancelled: boolean }> {
+  opts?: { suppressDisconnectError?: boolean },
+): Promise<{ ok: boolean; cancelled: boolean; disconnected: boolean }> {
   let res: Response;
   try {
     res = await fetch(url, {
@@ -417,10 +425,10 @@ export async function streamTurn(
       signal,
     });
   } catch {
-    if (signal?.aborted) return { ok: false, cancelled: false };
+    if (signal?.aborted) return { ok: false, cancelled: false, disconnected: false };
     throw new ApiError('Não foi possível contatar o servidor.', 0);
   }
-  return consumeTurnStream(res, handlers, signal);
+  return consumeTurnStream(res, handlers, signal, opts?.suppressDisconnectError);
 }
 
 /** Reconecta via SSE ao job assíncrono em andamento na sessão (`GET /api/sessions/:id/active-job/stream`). */
@@ -428,7 +436,8 @@ export async function streamActiveJob(
   sessionId: string,
   handlers: TurnHandlers,
   signal?: AbortSignal,
-): Promise<{ ok: boolean; cancelled: boolean }> {
+  opts?: { suppressDisconnectError?: boolean },
+): Promise<{ ok: boolean; cancelled: boolean; disconnected: boolean }> {
   let res: Response;
   try {
     res = await fetch(`/api/sessions/${sessionId}/active-job/stream`, {
@@ -437,10 +446,10 @@ export async function streamActiveJob(
       signal,
     });
   } catch {
-    if (signal?.aborted) return { ok: false, cancelled: false };
+    if (signal?.aborted) return { ok: false, cancelled: false, disconnected: false };
     throw new ApiError('Não foi possível reconectar ao servidor.', 0);
   }
-  return consumeTurnStream(res, handlers, signal);
+  return consumeTurnStream(res, handlers, signal, opts?.suppressDisconnectError);
 }
 
 /** Cancela explicitamente o job assíncrono em andamento na sessão (1 clique). */
