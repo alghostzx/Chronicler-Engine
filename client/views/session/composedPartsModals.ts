@@ -2,12 +2,6 @@ import { api, type Page, type PagePart, type PagePartsResponse } from '../../api
 import { autoGrow, countPages, h, mount, openModal, toast } from '../../dom';
 import { icon } from '../../icons';
 
-function previewText(text: string, maxLen = 85): string {
-  const flat = text.replace(/\s+/g, ' ').trim();
-  if (flat.length <= maxLen) return flat;
-  return `${flat.slice(0, maxLen).trimEnd()}…`;
-}
-
 /**
  * Modal de edição direta do texto de uma página composta em formato de acordeão por sub-parte.
  * Ao salvar, envia apenas as partes alteradas em `PUT /api/narrative/pages/:id/parts`,
@@ -15,7 +9,7 @@ function previewText(text: string, maxLen = 85): string {
  */
 export function openEditPartsModal(page: Page, onSaved: (updated: Page) => void): void {
   const content = h('div', { class: 'space-y-3' });
-  const modal = openModal(`Editar texto por partes — Página ${page.order_index}`, content);
+  const modal = openModal(`Editar texto por partes — Página ${page.order_index}`, content, { full: true });
 
   let closed = false;
   let saving = false;
@@ -55,8 +49,9 @@ export function openEditPartsModal(page: Page, onSaved: (updated: Page) => void)
           'button',
           {
             type: 'button',
-            class: 'flex w-full items-start justify-between gap-2 text-left',
+            class: 'flex w-full items-center justify-between gap-2 text-left',
             'aria-expanded': isOpen ? 'true' : 'false',
+            'aria-label': isOpen ? `Recolher Parte ${part.part_index}` : `Inspecionar Parte ${part.part_index}`,
             'data-edit-part-toggle': String(part.part_index),
             onClick: () => {
               if (expanded.has(part.id)) expanded.delete(part.id);
@@ -66,27 +61,20 @@ export function openEditPartsModal(page: Page, onSaved: (updated: Page) => void)
           },
           h(
             'div',
-            { class: 'min-w-0 flex-1 space-y-0.5' },
+            { class: 'flex min-w-0 flex-1 flex-wrap items-center gap-2' },
             h(
-              'div',
-              { class: 'flex flex-wrap items-center gap-2' },
-              h(
-                'span',
-                { class: 'font-display text-xs uppercase tracking-wider text-accent' },
-                `Parte ${part.part_index} de ${parts.length}${part.title ? ` — ${part.title}` : ''}`,
-              ),
-              isEdited
-                ? h('span', { class: 'rounded bg-accent/15 px-1.5 py-0.5 text-[10px] font-semibold text-accent' }, 'Editada')
-                : null,
+              'span',
+              { class: 'font-display text-xs uppercase tracking-wider text-accent' },
+              `Parte ${part.part_index} de ${parts.length}${part.title ? ` — ${part.title}` : ''}`,
             ),
-            !isOpen
-              ? h('p', { class: 'truncate text-xs text-muted' }, previewText(current))
+            isEdited
+              ? h('span', { class: 'rounded bg-accent/15 px-1.5 py-0.5 text-[10px] font-semibold text-accent' }, 'Editada')
               : null,
           ),
           h(
             'span',
-            { class: 'shrink-0 text-xs text-muted' },
-            `${current.length.toLocaleString('pt-BR')} chars ${isOpen ? '▴' : '▾'}`,
+            { class: 'btn shrink-0 px-2 py-1 text-xs' },
+            icon(isOpen ? 'zoomOut' : 'zoomIn', 14),
           ),
         );
 
@@ -94,8 +82,8 @@ export function openEditPartsModal(page: Page, onSaved: (updated: Page) => void)
         if (isOpen) {
           const ta = autoGrow(
             h('textarea', {
-              class: 'input mt-2 min-h-[10rem] w-full font-reading text-sm leading-6',
-              rows: '6',
+              class: 'input mt-2 min-h-[12rem] w-full font-reading text-sm leading-6',
+              rows: '8',
               value: current,
               disabled: saving,
               'aria-label': `Texto da Parte ${part.part_index}`,
@@ -204,6 +192,7 @@ export interface ComposedPromptModalCallbacks {
 }
 
 interface EditableSubPrompt {
+  key: number;
   origId?: string;
   title: string;
   prompt: string;
@@ -249,7 +238,7 @@ export function openComposedPromptModal(
   cbs: ComposedPromptModalCallbacks,
 ): void {
   const content = h('div', { class: 'space-y-3' });
-  const modal = openModal('Prompt de Origem', content);
+  const modal = openModal('Prompt de Origem', content, { full: true });
 
   let closed = false;
   let activeTab: 'original' | 'parts' = 'original';
@@ -257,10 +246,13 @@ export function openComposedPromptModal(
 
   let loadingParts = true;
   let loadError: string | null = null;
+  let nextKey = 1;
   let origSharedContext = '';
   let sharedContext = '';
+  let sharedExpanded = false;
   let origParts: PagePart[] = [];
   let subPrompts: EditableSubPrompt[] = [];
+  const expandedSubPrompts = new Set<number>();
 
   const origClose = modal.close;
   modal.close = () => {
@@ -456,43 +448,102 @@ export function openComposedPromptModal(
       mainBtnLabel.textContent = label;
     };
 
-    const sharedTa = autoGrow(
-      h('textarea', {
-        class: 'input min-h-[4rem] w-full font-reading text-sm leading-5',
-        rows: '2',
-        value: sharedContext,
-        placeholder: 'Contexto factual que se aplica a todas as partes (alterar re-gera a partir da Parte 1)…',
-        'aria-label': 'Contexto compartilhado da sequência',
-      }),
+    let sharedBody: HTMLElement | null = null;
+    if (sharedExpanded) {
+      const sharedTa = autoGrow(
+        h('textarea', {
+          class: 'input mt-2 min-h-[6rem] w-full font-reading text-sm leading-6',
+          rows: '3',
+          value: sharedContext,
+          placeholder: 'Contexto factual que se aplica a todas as partes (alterar re-gera a partir da Parte 1)…',
+          'aria-label': 'Contexto compartilhado da sequência',
+        }),
+      );
+      sharedTa.addEventListener('input', () => {
+        sharedContext = sharedTa.value;
+        updateMainButton();
+      });
+      sharedBody = sharedTa;
+    }
+
+    const sharedCard = h(
+      'div',
+      { class: 'rounded border border-line bg-main p-3', 'data-subprompt-shared': 'true' },
+      h(
+        'button',
+        {
+          type: 'button',
+          class: 'flex w-full items-center justify-between gap-2 text-left',
+          'aria-expanded': sharedExpanded ? 'true' : 'false',
+          'aria-label': sharedExpanded ? 'Recolher contexto compartilhado' : 'Inspecionar contexto compartilhado',
+          'data-subprompt-shared-toggle': 'true',
+          onClick: () => {
+            sharedExpanded = !sharedExpanded;
+            render();
+          },
+        },
+        h(
+          'span',
+          { class: 'font-display text-xs uppercase tracking-wider text-muted' },
+          `Contexto compartilhado${sharedContext.trim() ? '' : ' (vazio)'} — alterar re-gera desde a Parte 1`,
+        ),
+        h(
+          'span',
+          { class: 'btn shrink-0 px-2 py-1 text-xs' },
+          icon(sharedExpanded ? 'zoomOut' : 'zoomIn', 14),
+        ),
+      ),
+      sharedBody,
     );
-    sharedTa.addEventListener('input', () => {
-      sharedContext = sharedTa.value;
-      updateMainButton();
-    });
 
     const list = h(
       'div',
-      { class: 'space-y-2.5' },
+      { class: 'space-y-2' },
       ...subPrompts.map((part, idx) => {
         const partNum = idx + 1;
-        const ta = autoGrow(
-          h('textarea', {
-            class: 'input min-h-[5rem] w-full font-reading text-sm leading-6',
-            rows: '3',
-            value: part.prompt,
-            placeholder: `Sub-prompt da Parte ${partNum}…`,
-            'aria-label': `Sub-prompt da Parte ${partNum}`,
-          }),
+        const isOpen = expandedSubPrompts.has(part.key);
+
+        let body: HTMLElement | null = null;
+        if (isOpen) {
+          const ta = autoGrow(
+            h('textarea', {
+              class: 'input mt-2 min-h-[7rem] w-full font-reading text-sm leading-6',
+              rows: '4',
+              value: part.prompt,
+              placeholder: `Sub-prompt da Parte ${partNum}…`,
+              'aria-label': `Sub-prompt da Parte ${partNum}`,
+            }),
+          );
+          ta.addEventListener('input', () => {
+            part.prompt = ta.value;
+            updateMainButton();
+          });
+          body = ta;
+        }
+
+        const togglePart = () => {
+          if (expandedSubPrompts.has(part.key)) expandedSubPrompts.delete(part.key);
+          else expandedSubPrompts.add(part.key);
+          render();
+        };
+
+        const zoomBtn = h(
+          'button',
+          {
+            class: 'btn px-2 py-1 text-xs',
+            type: 'button',
+            'aria-expanded': isOpen ? 'true' : 'false',
+            'aria-label': isOpen ? `Recolher Parte ${partNum}` : `Inspecionar Parte ${partNum}`,
+            'data-subprompt-toggle': String(partNum),
+            onClick: togglePart,
+          },
+          icon(isOpen ? 'zoomOut' : 'zoomIn', 14),
         );
-        ta.addEventListener('input', () => {
-          part.prompt = ta.value;
-          updateMainButton();
-        });
 
         const regenHereBtn = h(
           'button',
           {
-            class: 'btn px-2 py-0.5 text-xs',
+            class: 'btn px-2 py-1 text-xs',
             type: 'button',
             'data-cascade-from': String(partNum),
             title: `Preservar Partes 1..${partNum - 1} e re-gerar a partir da Parte ${partNum}`,
@@ -507,10 +558,11 @@ export function openComposedPromptModal(
             ? h(
                 'button',
                 {
-                  class: 'btn btn-danger px-2 py-0.5 text-xs',
+                  class: 'btn btn-danger px-2 py-1 text-xs',
                   type: 'button',
                   'aria-label': `Remover Parte ${partNum}`,
                   onClick: () => {
+                    expandedSubPrompts.delete(part.key);
                     subPrompts.splice(idx, 1);
                     render();
                   },
@@ -521,18 +573,23 @@ export function openComposedPromptModal(
 
         return h(
           'div',
-          { class: 'space-y-1.5 rounded border border-line bg-main p-3', 'data-subprompt-part': String(partNum) },
+          { class: 'rounded border border-line bg-main p-3', 'data-subprompt-part': String(partNum) },
           h(
             'div',
             { class: 'flex flex-wrap items-center justify-between gap-2' },
             h(
-              'span',
-              { class: 'font-display text-xs uppercase tracking-wider text-accent' },
+              'button',
+              {
+                type: 'button',
+                class: 'min-w-0 flex-1 text-left font-display text-xs uppercase tracking-wider text-accent hover:underline',
+                'aria-expanded': isOpen ? 'true' : 'false',
+                onClick: togglePart,
+              },
               `Parte ${partNum} de ${subPrompts.length}${part.title ? ` — ${part.title}` : ''}`,
             ),
-            h('div', { class: 'flex items-center gap-1.5' }, regenHereBtn, removeBtn),
+            h('div', { class: 'flex shrink-0 items-center gap-1.5' }, zoomBtn, regenHereBtn, removeBtn),
           ),
-          ta,
+          body,
         );
       }),
     );
@@ -545,7 +602,9 @@ export function openComposedPromptModal(
               class: 'btn px-2.5 py-1 text-xs',
               type: 'button',
               onClick: () => {
-                subPrompts.push({ title: `Parte ${subPrompts.length + 1}`, prompt: '' });
+                const key = nextKey++;
+                subPrompts.push({ key, title: `Parte ${subPrompts.length + 1}`, prompt: '' });
+                expandedSubPrompts.add(key);
                 render();
               },
             },
@@ -574,15 +633,10 @@ export function openComposedPromptModal(
       h(
         'p',
         { class: 'text-sm text-muted' },
-        'Edite um sub-prompt para re-gerar em cascata a partir dele, preservando intactas as partes anteriores. Páginas posteriores à esta serão descartadas.',
+        'Clique na lupa ou no título para inspecionar e editar um sub-prompt. Editar re-gera em cascata preservando as partes anteriores e descartando páginas posteriores.',
       ),
       buildLaterWarning(),
-      h(
-        'label',
-        { class: 'block space-y-1 text-xs font-semibold uppercase tracking-wider text-muted' },
-        'Contexto compartilhado (alterar re-gera desde a Parte 1)',
-        sharedTa,
-      ),
+      sharedCard,
       h(
         'div',
         { class: 'flex items-center justify-between gap-2' },
@@ -611,7 +665,7 @@ export function openComposedPromptModal(
       origSharedContext = res.shared_context;
       sharedContext = res.shared_context;
       origParts = res.parts;
-      subPrompts = res.parts.map((p) => ({ origId: p.id, title: p.title, prompt: p.prompt }));
+      subPrompts = res.parts.map((p) => ({ key: nextKey++, origId: p.id, title: p.title, prompt: p.prompt }));
       render();
     })
     .catch((err) => {

@@ -80,7 +80,7 @@ const modalStack: Array<() => void> = [];
 export function openModal(
   title: string,
   content: Child,
-  opts: { wide?: boolean; closeButton?: boolean; onClose?: () => void } = {},
+  opts: { wide?: boolean; full?: boolean; closeButton?: boolean; onClose?: () => void } = {},
 ): ModalHandle {
   const previouslyFocused = document.activeElement as HTMLElement | null;
   const body = h('div', { class: 'mt-3' }, content);
@@ -91,10 +91,11 @@ export function openModal(
         icon('close'),
       )
     : null;
+  const widthClass = opts.full ? 'max-w-6xl max-h-[92vh]' : opts.wide ? 'max-w-3xl max-h-[90vh]' : 'max-w-lg max-h-[90vh]';
   const dialog = h(
     'div',
     {
-      class: `card relative max-h-[90vh] w-full overflow-y-auto shadow-2xl ${opts.wide ? 'max-w-3xl' : 'max-w-lg'}`,
+      class: `card relative w-full overflow-y-auto shadow-2xl ${widthClass}`,
       role: 'dialog',
       'aria-modal': 'true',
       'aria-label': title,
@@ -103,7 +104,11 @@ export function openModal(
     body,
     closeBtn,
   );
-  const backdrop = h('div', { class: 'fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm' }, dialog);
+  const backdrop = h(
+    'div',
+    { class: `fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm ${opts.full ? 'p-2 sm:p-4' : 'p-4'}` },
+    dialog,
+  );
 
   let closed = false;
   const close = () => {

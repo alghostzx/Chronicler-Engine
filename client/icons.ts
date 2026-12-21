@@ -86,6 +86,19 @@ const ICONS = {
     ['circle', { cx: '6', cy: '18', r: '3' }],
     ['path', { d: 'M18 9a9 9 0 0 1-9 9' }],
   ],
+  /** Inspecionar/expandir item recolhido: lupa com "+". */
+  zoomIn: [
+    ['circle', { cx: '11', cy: '11', r: '8' }],
+    ['line', { x1: '21', y1: '21', x2: '16.65', y2: '16.65' }],
+    ['line', { x1: '11', y1: '8', x2: '11', y2: '14' }],
+    ['line', { x1: '8', y1: '11', x2: '14', y2: '11' }],
+  ],
+  /** Recolher item expandido: lupa com "-". */
+  zoomOut: [
+    ['circle', { cx: '11', cy: '11', r: '8' }],
+    ['line', { x1: '21', y1: '21', x2: '16.65', y2: '16.65' }],
+    ['line', { x1: '8', y1: '11', x2: '14', y2: '11' }],
+  ],
   /** Ler um volume (páginas já consumidas pela crônica): livro aberto (🕮). */
   book: [
     ['path', { d: 'M12 7v14' }],
