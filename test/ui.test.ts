@@ -1051,11 +1051,20 @@ describe('UI — sessão', () => {
       }),
     );
     click(document.querySelector<HTMLButtonElement>('[data-decompose-start]')!);
-    const contextTa = await waitFor(
-      () => byLabel('Contexto compartilhado da sequência') as HTMLTextAreaElement | null,
-      'modal de revisão da decomposição',
+    // Contexto compartilhado e partes começam recolhidos (só títulos + botão de lupa)
+    const sharedToggle = await waitFor(
+      () => document.querySelector<HTMLButtonElement>('[data-decompose-shared-toggle]'),
+      'modal de revisão da decomposição (recolhido)',
     );
+    expect(byLabel('Contexto compartilhado da sequência')).toBeNull();
+    expect(byLabel('Sub-prompt da Parte 1')).toBeNull();
+    expect(document.querySelector('[role="dialog"]')?.className).toContain('max-w-6xl');
+
+    // Expande Contexto compartilhado e Parte 1 via lupa (abertura independente)
+    click(sharedToggle);
+    const contextTa = byLabel('Contexto compartilhado da sequência') as HTMLTextAreaElement;
     expect(contextTa.value).toBe('Vitórias em 1 golpe.');
+    click(document.querySelector<HTMLButtonElement>('[data-decompose-part-toggle="1"]')!);
     const part1Ta = byLabel('Sub-prompt da Parte 1') as HTMLTextAreaElement;
     expect(part1Ta.value).toBe('Sub-prompt do dia 1.');
     type(part1Ta, 'Sub-prompt do dia 1 editado.');
@@ -1091,10 +1100,13 @@ describe('UI — sessão', () => {
       'aba Sub-prompts no modal Prompt de Origem',
     );
     click(subTab);
-    const sub2Ta = await waitFor(
-      () => byLabel('Sub-prompt da Parte 2') as HTMLTextAreaElement | null,
-      'sub-prompt da Parte 2 na aba Sub-prompts',
+    const sub2Toggle = await waitFor(
+      () => document.querySelector<HTMLButtonElement>('[data-subprompt-toggle="2"]'),
+      'botão de lupa da Parte 2 na aba Sub-prompts',
     );
+    expect(byLabel('Sub-prompt da Parte 2')).toBeNull();
+    click(sub2Toggle);
+    const sub2Ta = byLabel('Sub-prompt da Parte 2') as HTMLTextAreaElement;
     type(sub2Ta, 'Sub-prompt do dia 2 modificado.');
     const cascadeBtn = document.querySelector<HTMLButtonElement>('[data-cascade-confirm]')!;
     expect(cascadeBtn.textContent).toContain('Re-gerar a partir da Parte 2 (1 parte)');
@@ -1229,13 +1241,15 @@ describe('UI — sessão', () => {
     });
     expect(res.status).toBe(200);
 
-    // Agora navega para a sessão -> modal deve abrir automaticamente já preenchido!
+    // Agora navega para a sessão -> modal deve abrir automaticamente já preenchido (recolhido)!
     location.hash = `#/s/${sessionId}`;
-    const ctxTa = await waitFor(
-      () => byLabel('Contexto compartilhado da sequência') as HTMLTextAreaElement | null,
+    const sharedToggle = await waitFor(
+      () => document.querySelector<HTMLButtonElement>('[data-decompose-shared-toggle]'),
       'modal de decomposição reaberto automaticamente após F5',
     );
-    expect(ctxTa.value).toBe('Contexto retomado após F5.');
+    click(sharedToggle);
+    expect((byLabel('Contexto compartilhado da sequência') as HTMLTextAreaElement).value).toBe('Contexto retomado após F5.');
+    click(document.querySelector<HTMLButtonElement>('[data-decompose-part-toggle="1"]')!);
     expect((byLabel('Sub-prompt da Parte 1') as HTMLTextAreaElement).value).toBe('Sub A retomado.');
   });
 });

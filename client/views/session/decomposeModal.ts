@@ -32,24 +32,31 @@ export interface DecomposeModalOptions {
 
 const TARGET_PART_OPTIONS = ['', '2', '3', '4', '5', '6', '7', '8', '9', '10'] as const;
 
+interface InternalPart extends DecomposedPart {
+  key: number;
+}
+
 /**
- * Modal do Decompositor de Prompt:
+ * Modal largo do Decompositor de Prompt:
  * 1) Tela inicial de configuração rápida (seletor "Auto / 2..10" + orientação opcional + botão "Decompor");
- * 2) Revisão do plano retornado pelo Planejador: permite editar `shared_context` e cada sub-prompt,
- *    adicionar/remover partes ou clicar em "Re-fatiar" com o mesmo seletor, e confirma a narração composta.
+ * 2) Revisão do plano retornado pelo Planejador: Contexto compartilhado e cada sub-prompt começam
+ *    recolhidos exibindo apenas seus títulos, com botão de lupa (+/-) para expandir e editar.
  */
 export function openDecomposeModal(opts: DecomposeModalOptions): void {
   const { sessionId, playerInstruction, beforePageId, laterCount = 0 } = opts;
   const content = h('div', { class: 'space-y-3' });
-  const modal = openModal('Decompor prompt (Página composta)', content);
+  const modal = openModal('Decompor prompt (Página composta)', content, { full: true });
 
   let closed = false;
   let busy = false;
   let hasServerResult = Boolean(opts.initialPlan);
+  let nextKey = 1;
   let sharedContext = opts.initialPlan?.shared_context ?? '';
-  let parts: DecomposedPart[] = opts.initialPlan
-    ? opts.initialPlan.parts.map((p) => ({ title: p.title, prompt: p.prompt }))
+  let sharedExpanded = false;
+  let parts: InternalPart[] = opts.initialPlan
+    ? opts.initialPlan.parts.map((p) => ({ key: nextKey++, title: p.title, prompt: p.prompt }))
     : [];
+  const expandedParts = new Set<number>();
   let guidanceText = opts.initialGuidance ?? '';
   let targetPartsValue = opts.initialTargetParts ? String(opts.initialTargetParts) : ''; // '' = Auto, '2'..'10' = número fixo
   let streamController: AbortController | null = null;
@@ -188,48 +195,111 @@ export function openDecomposeModal(opts: DecomposeModalOptions): void {
   }
 
   function renderPlan(): void {
-    const contextTa = autoGrow(
-      h('textarea', {
-        class: 'input min-h-[4.5rem] w-full font-reading text-sm leading-5',
-        rows: '2',
-        value: sharedContext,
-        disabled: busy,
-        placeholder: 'Contexto factual do esboço que se aplica a todas as partes (opcional)…',
-        'aria-label': 'Contexto compartilhado da sequência',
-      }),
+    let sharedBody: HTMLElement | null = null;
+    if (sharedExpanded) {
+      const contextTa = autoGrow(
+        h('textarea', {
+          class: 'input mt-2 min-h-[6rem] w-full font-reading text-sm leading-6',
+          rows: '3',
+          value: sharedContext,
+          disabled: busy,
+          placeholder: 'Contexto factual do esboço que se aplica a todas as partes (opcional)…',
+          'aria-label': 'Contexto compartilhado da sequência',
+        }),
+      );
+      contextTa.addEventListener('input', () => {
+        sharedContext = contextTa.value;
+      });
+      sharedBody = contextTa;
+    }
+
+    const sharedCard = h(
+      'div',
+      { class: 'rounded border border-line bg-main p-3', 'data-decompose-shared': 'true' },
+      h(
+        'button',
+        {
+          type: 'button',
+          class: 'flex w-full items-center justify-between gap-2 text-left',
+          disabled: busy,
+          'aria-expanded': sharedExpanded ? 'true' : 'false',
+          'aria-label': sharedExpanded ? 'Recolher contexto compartilhado' : 'Inspecionar contexto compartilhado',
+          'data-decompose-shared-toggle': 'true',
+          onClick: () => {
+            sharedExpanded = !sharedExpanded;
+            renderPlan();
+          },
+        },
+        h(
+          'span',
+          { class: 'font-display text-xs uppercase tracking-wider text-muted' },
+          `Contexto compartilhado${sharedContext.trim() ? '' : ' (vazio)'}`,
+        ),
+        h(
+          'span',
+          { class: 'btn px-2 py-1 text-xs shrink-0' },
+          icon(sharedExpanded ? 'zoomOut' : 'zoomIn', 14),
+        ),
+      ),
+      sharedBody,
     );
-    contextTa.addEventListener('input', () => {
-      sharedContext = contextTa.value;
-    });
 
     const partsList = h(
       'div',
-      { class: 'space-y-2.5' },
+      { class: 'space-y-2' },
       ...parts.map((part, idx) => {
-        const ta = autoGrow(
-          h('textarea', {
-            class: 'input min-h-[5.5rem] w-full font-reading text-sm leading-6',
-            rows: '3',
-            value: part.prompt,
+        const partNum = idx + 1;
+        const isOpen = expandedParts.has(part.key);
+
+        let body: HTMLElement | null = null;
+        if (isOpen) {
+          const ta = autoGrow(
+            h('textarea', {
+              class: 'input mt-2 min-h-[7rem] w-full font-reading text-sm leading-6',
+              rows: '4',
+              value: part.prompt,
+              disabled: busy,
+              placeholder: `Descreva os acontecimentos da Parte ${partNum}…`,
+              'aria-label': `Sub-prompt da Parte ${partNum}`,
+            }),
+          );
+          ta.addEventListener('input', () => {
+            part.prompt = ta.value;
+          });
+          body = ta;
+        }
+
+        const togglePart = () => {
+          if (expandedParts.has(part.key)) expandedParts.delete(part.key);
+          else expandedParts.add(part.key);
+          renderPlan();
+        };
+
+        const zoomBtn = h(
+          'button',
+          {
+            class: 'btn px-2 py-1 text-xs',
+            type: 'button',
             disabled: busy,
-            placeholder: `Descreva os acontecimentos da Parte ${idx + 1}…`,
-            'aria-label': `Sub-prompt da Parte ${idx + 1}`,
-          }),
+            'aria-expanded': isOpen ? 'true' : 'false',
+            'aria-label': isOpen ? `Recolher Parte ${partNum}` : `Inspecionar Parte ${partNum}`,
+            'data-decompose-part-toggle': String(partNum),
+            onClick: togglePart,
+          },
+          icon(isOpen ? 'zoomOut' : 'zoomIn', 14),
         );
-        ta.addEventListener('input', () => {
-          part.prompt = ta.value;
-        });
 
         const removeBtn =
           parts.length > 2
             ? h(
                 'button',
                 {
-                  class: 'btn btn-danger px-2 py-0.5 text-xs',
+                  class: 'btn btn-danger px-2 py-1 text-xs',
                   type: 'button',
                   disabled: busy,
-                  'aria-label': `Remover Parte ${idx + 1}`,
+                  'aria-label': `Remover Parte ${partNum}`,
                   onClick: () => {
+                    expandedParts.delete(part.key);
                     parts.splice(idx, 1);
                     renderPlan();
                   },
@@ -240,18 +310,24 @@ export function openDecomposeModal(opts: DecomposeModalOptions): void {
 
         return h(
           'div',
-          { class: 'space-y-1.5 rounded border border-line bg-main p-3', 'data-decompose-part': String(idx + 1) },
+          { class: 'rounded border border-line bg-main p-3', 'data-decompose-part': String(partNum) },
           h(
             'div',
             { class: 'flex items-center justify-between gap-2' },
             h(
-              'span',
-              { class: 'font-display text-xs uppercase tracking-wider text-accent' },
-              `Parte ${idx + 1} de ${parts.length}${part.title ? ` — ${part.title}` : ''}`,
+              'button',
+              {
+                type: 'button',
+                class: 'min-w-0 flex-1 text-left font-display text-xs uppercase tracking-wider text-accent hover:underline',
+                disabled: busy,
+                'aria-expanded': isOpen ? 'true' : 'false',
+                onClick: togglePart,
+              },
+              `Parte ${partNum} de ${parts.length}${part.title ? ` — ${part.title}` : ''}`,
             ),
-            removeBtn,
+            h('div', { class: 'flex shrink-0 items-center gap-1.5' }, zoomBtn, removeBtn),
           ),
-          ta,
+          body,
         );
       }),
     );
@@ -265,7 +341,9 @@ export function openDecomposeModal(opts: DecomposeModalOptions): void {
               type: 'button',
               disabled: busy,
               onClick: () => {
-                parts.push({ title: `Parte ${parts.length + 1}`, prompt: '' });
+                const key = nextKey++;
+                parts.push({ key, title: `Parte ${parts.length + 1}`, prompt: '' });
+                expandedParts.add(key);
                 renderPlan();
               },
             },
@@ -340,15 +418,10 @@ export function openDecomposeModal(opts: DecomposeModalOptions): void {
       h(
         'p',
         { class: 'text-sm text-muted' },
-        'Revise os sub-prompts abaixo. Cada parte será narrada em sequência (com cache ativo no lote) e consolidada em uma única página, preservando o seu prompt original.',
+        'Clique na lupa ou no título de qualquer item para inspecionar e editar. Cada parte será narrada em sequência (com cache ativo no lote) e consolidada em uma única página.',
       ),
       buildLaterWarning(),
-      h(
-        'label',
-        { class: 'block space-y-1 text-xs font-semibold uppercase tracking-wider text-muted' },
-        'Contexto compartilhado (enviado em todas as partes)',
-        contextTa,
-      ),
+      sharedCard,
       h(
         'div',
         { class: 'flex items-center justify-between gap-2' },
@@ -364,6 +437,14 @@ export function openDecomposeModal(opts: DecomposeModalOptions): void {
         confirmBtn,
       ),
     );
+  }
+
+  function applyPlan(plan: DecomposePlan): void {
+    hasServerResult = true;
+    sharedContext = plan.shared_context;
+    sharedExpanded = false;
+    expandedParts.clear();
+    parts = plan.parts.map((p) => ({ key: nextKey++, title: p.title, prompt: p.prompt }));
   }
 
   async function runDecompose(guidance?: string): Promise<void> {
@@ -383,9 +464,7 @@ export function openDecomposeModal(opts: DecomposeModalOptions): void {
         ...(targetParts !== undefined ? { target_parts: targetParts } : {}),
       });
       if (closed) return;
-      hasServerResult = true;
-      sharedContext = res.shared_context;
-      parts = res.parts.map((p) => ({ title: p.title, prompt: p.prompt }));
+      applyPlan(res);
       busy = false;
       renderPlan();
     } catch (err) {
@@ -430,10 +509,7 @@ export function openDecomposeModal(opts: DecomposeModalOptions): void {
     if (closed) return;
     busy = false;
     if (gotPlan) {
-      const plan = gotPlan as DecomposePlan;
-      hasServerResult = true;
-      sharedContext = plan.shared_context;
-      parts = plan.parts.map((p) => ({ title: p.title, prompt: p.prompt }));
+      applyPlan(gotPlan as DecomposePlan);
       renderPlan();
     } else {
       renderSetup();
