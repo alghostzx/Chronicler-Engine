@@ -108,14 +108,25 @@ export class PagesRepository {
 
   /** Metadados leves das páginas arquivadas da sessão (para o índice de páginas, sem o texto da prosa). */
   listArchivedIndex(sessionId: string): ArchivedPageSummary[] {
-    return this.db
+    const rows = this.db
       .prepare(
-        `SELECT order_index, kind, npc_name
+        `SELECT id, order_index, kind, npc_name, generated_text
          FROM narrative_pages
          WHERE session_id = ? AND is_archived = TRUE
          ORDER BY order_index ASC`,
       )
-      .all(sessionId) as ArchivedPageSummary[];
+      .all(sessionId) as { id: string; order_index: number; kind: PageKind; npc_name: string | null; generated_text: string }[];
+    return rows.map((r) => {
+      const trimmed = r.generated_text.trim();
+      return {
+        id: r.id,
+        order_index: r.order_index,
+        kind: r.kind,
+        npc_name: r.npc_name,
+        word_count: trimmed.length === 0 ? 0 : trimmed.split(/\s+/).length,
+        char_count: r.generated_text.length,
+      };
+    });
   }
 
   /** Última página ativa da sessão, se houver. */

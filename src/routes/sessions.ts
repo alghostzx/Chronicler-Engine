@@ -60,11 +60,24 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: AppContext): vo
   app.get<{ Params: { id: string } }>('/api/sessions/:id', { schema: { params: idParams } }, async (req) => {
     const session = requireSession(req.params.id);
     const active = repos.dialogues.getActive(session.id);
+    const archivedWithAudio = ctx.audio.decorate(repos.pages.listAll(session.id).filter((p) => p.is_archived));
+    const archivedPages = archivedWithAudio.map((p) => {
+      const trimmed = p.generated_text.trim();
+      return {
+        id: p.id,
+        order_index: p.order_index,
+        kind: p.kind,
+        npc_name: p.npc_name,
+        word_count: trimmed.length === 0 ? 0 : trimmed.split(/\s+/).length,
+        char_count: p.generated_text.length,
+        audio: p.audio,
+      };
+    });
     return {
       session,
       pages: ctx.audio.decorate(repos.pages.listActive(session.id)),
       archives: repos.archives.list(session.id),
-      archived_pages: repos.pages.listArchivedIndex(session.id),
+      archived_pages: archivedPages,
       active_dialogue: active ? publicDialogue(active, repos.dialogues.listParticipants(active.id)) : null,
       active_job: ctx.turns.jobs.getSnapshot(session.id),
       tts_enabled: ctx.audio.getSettings().enabled,

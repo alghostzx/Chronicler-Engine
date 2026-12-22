@@ -81,7 +81,10 @@ export interface AudioControls {
   panel: HTMLElement;
 }
 
-export function audioControls(page: Page, opts: { sessionTitle: string }): AudioControls {
+export function audioControls(
+  page: Pick<Page, 'id' | 'order_index' | 'audio'>,
+  opts: { sessionTitle: string },
+): AudioControls {
   const meta = (): TrackMeta => ({
     pageId: page.id,
     version: page.audio?.created_at ?? '',

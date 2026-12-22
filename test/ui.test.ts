@@ -781,8 +781,8 @@ describe('UI — sessão', () => {
       '3 páginas no índice',
     );
     expect(indexItems.map((el) => el.getAttribute('data-index-page'))).toEqual(['1', '2', '3']);
-    expect(indexItems[0]!.querySelector('[data-index-badge="dialogue"]')).toBeNull();
-    expect(indexItems[2]!.querySelector('[data-index-badge="dialogue"]')?.textContent).toBe('Diálogo com Mercador');
+    expect(document.querySelector('[data-index-page-row="1"] [data-index-badge="dialogue"]')).toBeNull();
+    expect(document.querySelector('[data-index-page-row="3"] [data-index-badge="dialogue"]')?.textContent).toBe('Diálogo com Mercador');
 
     // Clicar numa página do índice rola até o início (block: 'start') do cartão correspondente no Tome
     const scrolled: Array<{ index: string | null; opts: ScrollIntoViewOptions | boolean | undefined }> = [];
@@ -1251,5 +1251,83 @@ describe('UI — sessão', () => {
     expect((byLabel('Contexto compartilhado da sequência') as HTMLTextAreaElement).value).toBe('Contexto retomado após F5.');
     click(document.querySelector<HTMLButtonElement>('[data-decompose-part-toggle="1"]')!);
     expect((byLabel('Sub-prompt da Parte 1') as HTMLTextAreaElement).value).toBe('Sub A retomado.');
+  });
+
+  it('índice exibe estatística de palavras, indicador de diálogo em linha dedicada, áudio (conforme tts_enabled) e permalink', async () => {
+    await boot({
+      withKey: true,
+      seed: (repos) => {
+        const s = repos.sessions.create({ title: 'Índice Completo', system_rules: 'r', world_context: 'w' });
+        repos.sessions.enableShare(s.id);
+        repos.pages.append(s.id, {
+          player_instruction: 'i1',
+          generated_text: 'Primeira página arquivada com dez palavras exatas aqui agora.',
+          kind: 'dialogue',
+          npc_name: 'Elena',
+        });
+        repos.pages.archiveRange(s.id, 1, 1);
+        repos.archives.create(s.id, {
+          title: 'Vol 1',
+          summary_text: 'Sinopse 1',
+          covered_page_start_index: 1,
+          covered_page_end_index: 1,
+        });
+        repos.pages.append(s.id, {
+          player_instruction: 'i2',
+          generated_text: 'palavra '.repeat(1420).trim(),
+          kind: 'dialogue',
+          npc_name: 'Marcus',
+        });
+        repos.pages.append(s.id, {
+          player_instruction: 'i3',
+          generated_text: 'Última página curta.',
+        });
+        return `#/s/${s.id}`;
+      },
+    });
+
+    const row2 = await waitFor(() => document.querySelector<HTMLElement>('[data-index-page-row="2"]'), 'linha Página 2 no índice');
+    const stat2 = row2.querySelector<HTMLElement>('[data-index-page-stats="2"]')!;
+    expect(stat2.textContent).toBe('1,4k pal.');
+    expect(stat2.title).toContain('1.420 palavras');
+
+    // Badge de diálogo fica em linha dedicada (2º filho da linha, fora do botão da linha principal)
+    expect(row2.children).toHaveLength(2);
+    expect(row2.children[1]!.querySelector('[data-index-badge="dialogue"]')?.textContent).toContain('Diálogo com Marcus');
+
+    // Com tts_enabled = true e share_enabled = true: Ouvir + Reproduzir a partir daqui + Permalink
+    expect(row2.querySelector('button[aria-label="Ouvir esta página"]')).not.toBeNull();
+    expect(row2.querySelector('button[aria-label="Reproduzir a partir daqui"]')).not.toBeNull();
+    expect(row2.querySelector('button[aria-label="Copiar permalink da página"]')).not.toBeNull();
+
+    // Liga "Mostrar páginas arquivadas em crônicas" e valida linha arquivada (estatística + áudio + permalink + diálogo em linha dedicada)
+    const toggleArchived = byLabel('Mostrar páginas arquivadas em crônicas') as HTMLInputElement;
+    toggleArchived.checked = true;
+    toggleArchived.dispatchEvent(new Event('change', { bubbles: true }));
+    const archRow = await waitFor(() => document.querySelector<HTMLElement>('[data-index-archived-row="1"]'), 'linha arquivada no índice');
+    expect(archRow.querySelector('[data-index-page-stats="1"]')?.textContent).toBe('9 pal.');
+    expect(archRow.querySelector('button[aria-label="Ouvir esta página"]')).not.toBeNull();
+    expect(archRow.querySelector('button[aria-label="Reproduzir a partir daqui"]')).toBeNull();
+    expect(archRow.querySelector('button[aria-label="Copiar permalink da página"]')).not.toBeNull();
+    expect(archRow.children).toHaveLength(2);
+    expect(archRow.children[1]!.querySelector('[data-index-badge="dialogue"]')?.textContent).toContain('Diálogo com Elena');
+  });
+
+  it('índice oculta botões de áudio quando tts_enabled = false, mantendo estatística e permalink', async () => {
+    await boot({
+      withKey: true,
+      seed: (repos) => {
+        repos.settings.set('tts_enabled', '0');
+        const s = repos.sessions.create({ title: 'Índice Sem Áudio', system_rules: 'r', world_context: 'w' });
+        repos.sessions.enableShare(s.id);
+        repos.pages.append(s.id, { player_instruction: 'i1', generated_text: 'Cinco palavras nesta página aqui.' });
+        return `#/s/${s.id}`;
+      },
+    });
+    const row1 = await waitFor(() => document.querySelector<HTMLElement>('[data-index-page-row="1"]'), 'linha Página 1 sem áudio');
+    expect(row1.querySelector('[data-index-page-stats="1"]')?.textContent).toBe('5 pal.');
+    expect(row1.querySelector('button[aria-label="Ouvir esta página"]')).toBeNull();
+    expect(row1.querySelector('button[aria-label="Reproduzir a partir daqui"]')).toBeNull();
+    expect(row1.querySelector('button[aria-label="Copiar permalink da página"]')).not.toBeNull();
   });
 });
