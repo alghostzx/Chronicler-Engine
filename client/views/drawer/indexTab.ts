@@ -1,6 +1,9 @@
 import type { Archive, ArchivedPageSummary, Page, Session, TokenInfo } from '../../api';
-import { formatNumber, formatVolumeLabel, h, mount } from '../../dom';
+import { audioControls } from '../../audioUi';
+import { iconButton } from '../../controls';
+import { formatNumber, formatVolumeLabel, h, mount, toast } from '../../dom';
 import { icon } from '../../icons';
+import { PAGE_ACTIONS } from '../../pageCard';
 
 export interface DrawerHpState {
   tokens: TokenInfo | null;
@@ -25,6 +28,45 @@ function indexDialogueBadge(npcName: string | null): HTMLElement {
   );
 }
 
+function countWords(text: string): number {
+  const trimmed = text.trim();
+  return trimmed.length === 0 ? 0 : trimmed.split(/\s+/).length;
+}
+
+/** Formatação compacta da contagem de palavras (ex.: "420 pal." ou "7,3k pal."). */
+export function formatCompactWords(words: number): string {
+  if (words >= 1000) {
+    return `${(words / 1000).toFixed(1).replace('.', ',')}k pal.`;
+  }
+  return `${words} pal.`;
+}
+
+function statsTooltip(words: number, chars: number): string {
+  const mins = Math.max(1, Math.round(words / 200));
+  return `${formatNumber(words)} ${words === 1 ? 'palavra' : 'palavras'} · ${formatNumber(chars)} caracteres · ~${mins} min de leitura`;
+}
+
+async function copyPagePermalink(pageId: string): Promise<void> {
+  const url = `${window.location.origin}/share/p/${pageId}`;
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(url);
+    } else {
+      const ta = document.createElement('textarea');
+      ta.value = url;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+    }
+    toast('Permalink copiado para a área de transferência.', 'success');
+  } catch {
+    toast('Não foi possível copiar o permalink.', 'error');
+  }
+}
+
 export interface IndexTabProps {
   container: HTMLElement;
   session: Session;
@@ -32,14 +74,17 @@ export interface IndexTabProps {
   archives: Archive[];
   archivedPages: ArchivedPageSummary[];
   showArchivedPages: boolean;
+  ttsEnabled?: boolean;
   hpState?: DrawerHpState;
   onToggleArchived: (show: boolean) => void;
   onCompact?: () => void;
   onSelectPage?: (pageId: string) => void;
+  onPlayFromHere?: (page: Page) => void;
 }
 
 export function renderIndexTabContent(props: IndexTabProps): void {
   const { session, pages, archives, showArchivedPages, hpState } = props;
+  const ttsEnabled = props.ttsEnabled !== false;
   const archivedMeta = new Map(props.archivedPages.map((p) => [p.order_index, p]));
 
   const switchInput = h('input', {
@@ -114,6 +159,22 @@ export function renderIndexTabContent(props: IndexTabProps): void {
 
   sections.push(toggleRow);
 
+  const makePermalinkBtn = (pageId: string) =>
+    iconButton({
+      icon: 'link',
+      label: PAGE_ACTIONS.copyPermalink,
+      tip: 'Copiar permalink público desta página',
+      align: 'end',
+      extraClass: 'h-7 w-7 p-0 shrink-0',
+      onClick: () => void copyPagePermalink(pageId),
+    });
+
+  const makeAudioBtn = (target: Pick<Page, 'id' | 'order_index' | 'audio'>) => {
+    const ctrl = audioControls(target, { sessionTitle: session.title });
+    ctrl.button.classList.add('h-7', 'w-7', 'p-0', 'shrink-0');
+    return ctrl.button;
+  };
+
   if (showArchivedPages) {
     if (archives.length === 0) {
       sections.push(h('p', { class: 'text-xs text-muted' }, 'Nenhuma página arquivada em crônicas ainda.'));
@@ -122,18 +183,52 @@ export function renderIndexTabContent(props: IndexTabProps): void {
         const items: HTMLElement[] = [];
         for (let idx = a.covered_page_start_index; idx <= a.covered_page_end_index; idx++) {
           const meta = archivedMeta.get(idx);
+          const statEl =
+            meta !== undefined
+              ? h(
+                  'span',
+                  {
+                    class: 'shrink-0 font-sans text-xs tabular-nums text-muted',
+                    'data-index-page-stats': String(idx),
+                    title: statsTooltip(meta.word_count, meta.char_count),
+                  },
+                  formatCompactWords(meta.word_count),
+                )
+              : null;
+
+          const actions: HTMLElement[] = [];
+          if (ttsEnabled && meta?.id) {
+            actions.push(makeAudioBtn(meta));
+          }
+          if (session.share_enabled && meta?.id) {
+            actions.push(makePermalinkBtn(meta.id));
+          }
+
           items.push(
             h(
-              'a',
+              'div',
               {
-                href: `#/s/${session.id}/v/${a.volume_number}?p=${idx}`,
-                class:
-                  'flex w-full items-center justify-between gap-2 rounded border border-line bg-main px-3 py-1.5 text-left font-display text-sm text-ink transition hover:border-accent hover:text-accent',
-                'data-index-archived-page': String(idx),
-                'data-index-volume': String(a.volume_number),
+                class: 'rounded border border-line bg-main px-2.5 py-1.5 transition hover:border-accent',
+                'data-index-archived-row': String(idx),
               },
-              h('span', null, `Página ${idx}`),
-              meta?.kind === 'dialogue' ? indexDialogueBadge(meta.npc_name) : null,
+              h(
+                'div',
+                { class: 'flex items-center gap-1.5' },
+                h(
+                  'a',
+                  {
+                    href: `#/s/${session.id}/v/${a.volume_number}?p=${idx}`,
+                    class:
+                      'flex min-w-0 flex-1 items-center justify-between gap-2 text-left font-display text-sm text-ink transition hover:text-accent',
+                    'data-index-archived-page': String(idx),
+                    'data-index-volume': String(a.volume_number),
+                  },
+                  h('span', { class: 'truncate' }, `Página ${idx}`),
+                  statEl,
+                ),
+                actions.length > 0 ? h('div', { class: 'flex shrink-0 items-center gap-1' }, ...actions) : null,
+              ),
+              meta?.kind === 'dialogue' ? h('div', { class: 'mt-1' }, indexDialogueBadge(meta.npc_name)) : null,
             ),
           );
         }
@@ -157,26 +252,73 @@ export function renderIndexTabContent(props: IndexTabProps): void {
   if (pages.length === 0) {
     sections.push(h('p', { class: 'text-sm text-muted' }, 'Nenhuma página no Tomo atual.'));
   } else {
-    const activeItems = pages.map((p) =>
-      h(
-        'button',
+    const activeItems = pages.map((p, idx) => {
+      const words = countWords(p.generated_text);
+      const chars = p.generated_text.length;
+      const isLast = idx === pages.length - 1;
+      const statEl = h(
+        'span',
         {
-          type: 'button',
-          class:
-            'flex w-full items-center justify-between gap-2 rounded border border-line bg-main px-3 py-1.5 text-left font-display text-sm text-ink transition hover:border-accent hover:text-accent',
-          'data-index-page': String(p.order_index),
-          'data-index-page-id': p.id,
-          onClick: () => props.onSelectPage?.(p.id),
+          class: 'shrink-0 font-sans text-xs tabular-nums text-muted',
+          'data-index-page-stats': String(p.order_index),
+          title: statsTooltip(words, chars),
         },
-        h('span', null, `Página ${p.order_index}`),
-        p.kind === 'dialogue' ? indexDialogueBadge(p.npc_name) : null,
-      ),
-    );
+        formatCompactWords(words),
+      );
+
+      const actions: HTMLElement[] = [];
+      if (ttsEnabled) {
+        actions.push(makeAudioBtn(p));
+        actions.push(
+          iconButton({
+            icon: 'playFrom',
+            label: PAGE_ACTIONS.playFromHere,
+            tip: isLast
+              ? 'Esta já é a última página; use “Ouvir”'
+              : 'Reproduzir a partir daqui, em sequência, até a última página',
+            align: 'end',
+            extraClass: 'h-7 w-7 p-0 shrink-0',
+            disabled: isLast,
+            onClick: () => props.onPlayFromHere?.(p),
+          }),
+        );
+      }
+      if (session.share_enabled) {
+        actions.push(makePermalinkBtn(p.id));
+      }
+
+      return h(
+        'div',
+        {
+          class: 'rounded border border-line bg-main px-2.5 py-1.5 transition hover:border-accent',
+          'data-index-page-row': String(p.order_index),
+        },
+        h(
+          'div',
+          { class: 'flex items-center gap-1.5' },
+          h(
+            'button',
+            {
+              type: 'button',
+              class:
+                'flex min-w-0 flex-1 items-center justify-between gap-2 text-left font-display text-sm text-ink transition hover:text-accent',
+              'data-index-page': String(p.order_index),
+              'data-index-page-id': p.id,
+              onClick: () => props.onSelectPage?.(p.id),
+            },
+            h('span', { class: 'truncate' }, `Página ${p.order_index}`),
+            statEl,
+          ),
+          actions.length > 0 ? h('div', { class: 'flex shrink-0 items-center gap-1' }, ...actions) : null,
+        ),
+        p.kind === 'dialogue' ? h('div', { class: 'mt-1' }, indexDialogueBadge(p.npc_name)) : null,
+      );
+    });
     sections.push(
       h(
         'div',
         { class: 'space-y-1.5' },
-        showArchivedPages && archives.length > 0
+        showArchivedPages
           ? h('div', { class: 'font-display text-xs uppercase tracking-wider text-muted' }, 'Tomo atual')
           : null,
         h('div', { class: 'space-y-1' }, ...activeItems),
@@ -184,5 +326,5 @@ export function renderIndexTabContent(props: IndexTabProps): void {
     );
   }
 
-  mount(props.container, h('div', { class: 'space-y-4' }, ...sections));
+  mount(props.container, h('div', { class: 'space-y-3' }, ...sections));
 }

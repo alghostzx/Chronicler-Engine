@@ -54,9 +54,12 @@ export interface PagePart {
 
 /** Metadados leves de uma página arquivada para o índice da gaveta (sem trafegar generated_text). */
 export interface ArchivedPageSummary {
+  id: string;
   order_index: number;
   kind: PageKind;
   npc_name: string | null;
+  word_count: number;
+  char_count: number;
 }
 
 export interface ChronicleArchive {

@@ -141,6 +141,7 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
     getPages: () => detail.pages,
     getArchives: () => detail.archives,
     getArchivedPages: () => detail.archived_pages ?? [],
+    getTtsEnabled: () => detail.tts_enabled !== false,
     getHpState: () => ({
       tokens,
       error: tokensError,
@@ -158,11 +159,15 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
         behavior: reduce ? 'auto' : 'smooth',
       });
     },
+    onPlayFromHere: (page) => void playFromHere(page),
     onSessionSaved: (s) => {
       const shareChanged = detail.session.share_enabled !== s.share_enabled;
       detail = { ...detail, session: s };
       titleEl.textContent = s.title;
-      if (shareChanged) renderTome(false);
+      if (shareChanged) {
+        renderTome(false);
+        drawer.refreshIndex();
+      }
       void refreshTokens(); // evento: contexto salvo → recalcula o HP
     },
     onArchiveSaved: (a) => {

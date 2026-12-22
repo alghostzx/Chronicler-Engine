@@ -20,12 +20,16 @@ export interface DrawerHooks {
   getPages?(): Page[];
   getArchives(): Archive[];
   getArchivedPages?(): ArchivedPageSummary[];
+  /** Se os controles nativos de narração em áudio estão habilitados. */
+  getTtsEnabled?(): boolean;
   /** Estado atual do HP e da compactação para exibir no topo da aba Índice. */
   getHpState?(): DrawerHpState;
   /** Abre o modal de compactação da crônica. */
   onCompact?(): void;
   /** Rola o Tomo até o início da página ativa selecionada no índice. */
   onSelectPage?(pageId: string): void;
+  /** Inicia reprodução contínua a partir de uma página ativa pelo índice. */
+  onPlayFromHere?(page: Page): void;
   /** Sessão atualizada pelo servidor (após salvar). */
   onSessionSaved(session: Session): void;
   /** Volume atualizado pelo servidor (título e/ou sinopse). */
@@ -122,6 +126,7 @@ export function createDrawer(hooks: DrawerHooks): { el: HTMLElement; refresh(): 
       archives: hooks.getArchives(),
       archivedPages: hooks.getArchivedPages?.() ?? [],
       showArchivedPages,
+      ttsEnabled: hooks.getTtsEnabled?.() !== false,
       hpState: hooks.getHpState?.(),
       onToggleArchived: (show) => {
         showArchivedPages = show;
@@ -129,6 +134,7 @@ export function createDrawer(hooks: DrawerHooks): { el: HTMLElement; refresh(): 
       },
       onCompact: hooks.onCompact,
       onSelectPage: hooks.onSelectPage,
+      onPlayFromHere: hooks.onPlayFromHere,
     });
   }
 
