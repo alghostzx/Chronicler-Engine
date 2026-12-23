@@ -259,4 +259,24 @@ export class DialoguesRepository {
       .prepare('SELECT * FROM dialogue_messages WHERE dialogue_session_id = ? ORDER BY created_at ASC, rowid ASC')
       .all(dialogueSessionId) as DialogueMessage[];
   }
+
+  /** Mapa `page_id -> nomes dos NPCs participantes` de todos os diálogos concluídos da sessão. */
+  listParticipantsBySessionPages(sessionId: string): Map<string, string[]> {
+    const rows = this.db
+      .prepare(
+        `SELECT ds.page_id, dp.npc_name
+         FROM dialogue_sessions ds
+         JOIN dialogue_participants dp ON dp.dialogue_session_id = ds.id
+         WHERE ds.session_id = ? AND ds.page_id IS NOT NULL
+         ORDER BY dp.order_index ASC`,
+      )
+      .all(sessionId) as { page_id: string; npc_name: string }[];
+    const map = new Map<string, string[]>();
+    for (const r of rows) {
+      const list = map.get(r.page_id) ?? [];
+      list.push(r.npc_name);
+      map.set(r.page_id, list);
+    }
+    return map;
+  }
 }

@@ -11,6 +11,7 @@ export interface OptionsTabProps {
   setModels: (m: ModelsInfo) => void;
   save: (patch: Partial<Session>, okMessage: string) => Promise<void>;
   onSessionSaved: (session: Session) => void;
+  onOpenStats?: () => void;
 }
 
 /** Aba unificada "Opções da Crônica": Modelo, Narração por voz e Compartilhamento por permalink. */
@@ -180,6 +181,29 @@ export async function renderOptionsTabContent(props: OptionsTabProps): Promise<v
             h('p', { class: 'text-xs text-muted' }, 'A voz, o estilo, o modelo de voz e o padrão global ficam em “Narração por voz”, em “Opções” no menu inicial.'),
           ),
       shareSection,
+      props.onOpenStats
+        ? h(
+            'section',
+            { class: 'space-y-3 border-t border-line pt-5', 'data-options-stats': 'true' },
+            h('h3', { class: 'font-display text-xs uppercase tracking-wider text-strong' }, 'Estatísticas da crônica'),
+            h(
+              'p',
+              { class: 'text-xs text-muted' },
+              'Veja a contagem total de palavras, evolução por página, comparativo entre volumes, ritmo de escrita, NPCs mais presentes e modelos utilizados.',
+            ),
+            h(
+              'button',
+              {
+                class: 'btn w-full',
+                type: 'button',
+                'data-open-stats': 'true',
+                onClick: () => props.onOpenStats?.(),
+              },
+              icon('barChart', 15),
+              'Mostrar estatísticas da crônica',
+            ),
+          )
+        : null,
     ),
   );
 }

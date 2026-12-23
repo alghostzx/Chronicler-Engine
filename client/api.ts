@@ -251,6 +251,75 @@ export interface CompactionPreview {
   model: string;
 }
 
+export interface PageStatPoint {
+  id: string;
+  order_index: number;
+  words: number;
+  chars: number;
+  kind: 'narrative' | 'dialogue';
+  is_composed: boolean;
+  parts_count: number;
+  is_archived: boolean;
+  volume_number: number | null;
+  npc_name: string | null;
+  model_identifier: string | null;
+  created_at: string;
+}
+
+export interface VolumeStat {
+  volume_number: number | null;
+  label: string;
+  pages: number;
+  words: number;
+  avg_words: number;
+  audio_minutes: number;
+  summary_words: number | null;
+  compression_percent: number | null;
+}
+
+export interface PageExtremeRef {
+  id: string;
+  order_index: number;
+  words: number;
+  kind: 'narrative' | 'dialogue';
+  is_archived: boolean;
+  volume_number: number | null;
+}
+
+export interface ChronicleStats {
+  totals: {
+    words: number;
+    chars: number;
+    book_pages: number;
+    reading_minutes: number;
+    audio_minutes: number;
+    pages_total: number;
+    pages_active: number;
+    pages_archived: number;
+    pages_narrative: number;
+    pages_dialogue: number;
+    pages_composed: number;
+    avg_words_per_page: number;
+    longest_page: PageExtremeRef | null;
+    shortest_page: PageExtremeRef | null;
+    prompt_words: number;
+    narrator_words: number;
+    expansion_ratio: number | null;
+    first_page_at: string | null;
+    last_page_at: string | null;
+    age_days: number;
+  };
+  volumes: VolumeStat[];
+  pages: PageStatPoint[];
+  timeline: {
+    granularity: 'day' | 'week' | 'month';
+    buckets: { key: string; label: string; pages: number; words: number }[];
+    most_productive_day: { date: string; label: string; pages: number; words: number } | null;
+  };
+  top_npcs: { name: string; dialogues: number; words: number }[];
+  models: { model: string; pages: number; words: number; avg_words: number }[];
+}
+
 // ---------------------------------------------------------------------------------------------
 // HTTP
 // ---------------------------------------------------------------------------------------------

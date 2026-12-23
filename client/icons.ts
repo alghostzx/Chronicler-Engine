@@ -99,6 +99,12 @@ const ICONS = {
     ['line', { x1: '21', y1: '21', x2: '16.65', y2: '16.65' }],
     ['line', { x1: '8', y1: '11', x2: '14', y2: '11' }],
   ],
+  /** Estatísticas da crônica: gráfico de barras. */
+  barChart: [
+    ['line', { x1: '18', y1: '20', x2: '18', y2: '10' }],
+    ['line', { x1: '12', y1: '20', x2: '12', y2: '4' }],
+    ['line', { x1: '6', y1: '20', x2: '6', y2: '14' }],
+  ],
   /** Ler um volume (páginas já consumidas pela crônica): livro aberto (🕮). */
   book: [
     ['path', { d: 'M12 7v14' }],
