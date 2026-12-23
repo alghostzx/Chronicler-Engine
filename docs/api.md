@@ -35,6 +35,7 @@ Eventos SSE e o ciclo de geração: [Arquitetura](arquitetura.md#ciclo-de-uma-ge
 | `POST /api/sessions/:id/share/enable` | Ativa irreversivelmente o compartilhamento por permalink (`share_enabled = true`) nesta crônica |
 | `DELETE /api/sessions/:id` | Exclui (cascata) e cancela os jobs de áudio |
 | `GET /api/sessions/:id/export` | Markdown da crônica: `?scope=all\|active\|archived` e `?include_context=true` ([Narrador](narrador.md#exportação-em-markdown)) |
+| `GET /api/sessions/:id/stats` | `{ totals, volumes, pages, timeline, top_npcs, models }`: painel completo de estatísticas da crônica (palavras, tempo estimado, evolução por página, comparativo de volumes, ritmo de escrita, NPCs em diálogo e modelos usados) |
 | `GET /api/sessions/:id/token-count` | `{ tokens_used, token_limit, model, hp_percent, state }` ([HP](narrador.md#hp-do-narrador)) |
 
 ## Ciclo narrativo (SSE)

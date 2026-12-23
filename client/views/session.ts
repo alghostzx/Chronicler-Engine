@@ -40,6 +40,7 @@ import { captureSendOrigin, launchSendSpark, type SendOrigin } from '../sendAnim
 import { pageCard, pageHeader } from '../pageCard';
 import { openCompaction } from './compaction';
 import { createDrawer } from './drawer';
+import { openStatsModal } from './statsModal';
 import { openComposedPromptModal, openEditPartsModal } from './session/composedPartsModals';
 import { openDecomposeModal, type DecomposePlan } from './session/decomposeModal';
 import { renderDialogueCard } from './session/dialogueCard';
@@ -160,6 +161,25 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
       });
     },
     onPlayFromHere: (page) => void playFromHere(page),
+    onOpenStats: () => {
+      openStatsModal({
+        sessionId,
+        sessionTitle: session().title,
+        onJumpToPage: (ref) => {
+          if (ref.is_archived && ref.volume_number !== null) {
+            window.location.hash = `#/s/${sessionId}/v/${ref.volume_number}?p=${ref.order_index}`;
+            return;
+          }
+          const reduce = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+          const isDesktop = typeof matchMedia === 'function' && matchMedia('(min-width: 1024px)').matches;
+          if (drawerOpen && !isDesktop) toggleDrawer();
+          tomeScroll.querySelector<HTMLElement>(`[data-page-id="${ref.id}"]`)?.scrollIntoView?.({
+            block: 'start',
+            behavior: reduce ? 'auto' : 'smooth',
+          });
+        },
+      });
+    },
     onSessionSaved: (s) => {
       const shareChanged = detail.session.share_enabled !== s.share_enabled;
       detail = { ...detail, session: s };

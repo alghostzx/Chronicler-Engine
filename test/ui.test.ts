@@ -1330,4 +1330,50 @@ describe('UI — sessão', () => {
     expect(row1.querySelector('button[aria-label="Reproduzir a partir daqui"]')).toBeNull();
     expect(row1.querySelector('button[aria-label="Copiar permalink da página"]')).not.toBeNull();
   });
+
+  it('aba Opções da Crônica exibe botão de Estatísticas abaixo de Compartilhamento e abre modal com gráficos SVG', async () => {
+    await boot({
+      withKey: true,
+      seed: (repos) => {
+        const s = repos.sessions.create({ title: 'Crônica Estatística', system_rules: 'r', world_context: 'w' });
+        repos.pages.append(s.id, {
+          player_instruction: 'Comece a jornada.',
+          generated_text: 'palavra '.repeat(300).trim(),
+          model_identifier: 'gemini-4-hydrogen',
+        });
+        repos.pages.archiveRange(s.id, 1, 1);
+        repos.archives.create(s.id, {
+          title: 'Abertura',
+          summary_text: 'resumo '.repeat(30).trim(),
+          covered_page_start_index: 1,
+          covered_page_end_index: 1,
+        });
+        repos.pages.append(s.id, {
+          player_instruction: null,
+          generated_text: 'fala '.repeat(150).trim(),
+          model_identifier: 'gemini-4-hydrogen',
+          kind: 'dialogue',
+          npc_name: 'Elena',
+        });
+        return `#/s/${s.id}`;
+      },
+    });
+
+    const optTab = await waitFor(() => byLabel('Opções da Crônica'), 'aba Opções da Crônica');
+    click(optTab);
+    const openStatsBtn = await waitFor(
+      () => document.querySelector<HTMLButtonElement>('[data-open-stats]'),
+      'botão Mostrar estatísticas da crônica',
+    );
+    expect(openStatsBtn.textContent).toContain('Mostrar estatísticas da crônica');
+    click(openStatsBtn);
+
+    const summary = await waitFor(() => document.querySelector('[data-stats-summary]'), 'modal de estatísticas');
+    expect(summary.textContent).toContain('450');
+    expect(document.querySelector('[data-stats-chart="pages"]')).not.toBeNull();
+    expect(document.querySelector('[data-stats-chart="timeline"]')).not.toBeNull();
+    expect(document.querySelector('[data-stats-volumes]')?.textContent).toContain('Volume 1 — Abertura');
+    expect(document.querySelector('[data-stats-npcs]')?.textContent).toContain('Elena');
+    expect(document.querySelector('[data-stats-models]')?.textContent).toContain('gemini-4-hydrogen');
+  });
 });

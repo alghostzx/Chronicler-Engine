@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { HttpError, type AppContext } from '../context.js';
 import { buildStoryMarkdown, contentDisposition, type ExportScope } from '../export.js';
 import { DEFAULT_SYSTEM_RULES } from '../prompts/narrator.js';
+import { computeChronicleStats } from '../stats.js';
 import { idParams, requireSession as getSession } from './common.js';
 import { publicDialogue } from './dialogue.js';
 import { getHpAlertPercent } from './settings.js';
@@ -115,6 +116,19 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: AppContext): vo
     async (req) => {
       const session = requireSession(req.params.id);
       return { dismissed: ctx.turns.jobs.dismiss(session.id) };
+    },
+  );
+
+  // Painel de estatísticas da crônica (palavras, volumes, evolução por página, ritmo, NPCs e modelos).
+  app.get<{ Params: { id: string } }>(
+    '/api/sessions/:id/stats',
+    { schema: { params: idParams } },
+    async (req) => {
+      const session = requireSession(req.params.id);
+      const pages = repos.pages.listAll(session.id);
+      const archives = repos.archives.list(session.id);
+      const participantsByPage = repos.dialogues.listParticipantsBySessionPages(session.id);
+      return computeChronicleStats({ pages, archives, participantsByPage });
     },
   );
 

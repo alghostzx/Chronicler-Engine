@@ -30,6 +30,8 @@ export interface DrawerHooks {
   onSelectPage?(pageId: string): void;
   /** Inicia reprodução contínua a partir de uma página ativa pelo índice. */
   onPlayFromHere?(page: Page): void;
+  /** Abre o modal de estatísticas completas da crônica. */
+  onOpenStats?(): void;
   /** Sessão atualizada pelo servidor (após salvar). */
   onSessionSaved(session: Session): void;
   /** Volume atualizado pelo servidor (título e/ou sinopse). */
@@ -394,6 +396,7 @@ export function createDrawer(hooks: DrawerHooks): { el: HTMLElement; refresh(): 
         },
         save,
         onSessionSaved: hooks.onSessionSaved,
+        onOpenStats: hooks.onOpenStats,
       });
     } else {
       renderArchiveTab();
