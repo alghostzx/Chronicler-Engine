@@ -1370,8 +1370,16 @@ describe('UI — sessão', () => {
 
     const summary = await waitFor(() => document.querySelector('[data-stats-summary]'), 'modal de estatísticas');
     expect(summary.textContent).toContain('450');
-    expect(document.querySelector('[data-stats-chart="pages"]')).not.toBeNull();
-    expect(document.querySelector('[data-stats-chart="timeline"]')).not.toBeNull();
+    const pagesSvg = document.querySelector('[data-stats-chart="pages"]')!;
+    const timelineSvg = document.querySelector('[data-stats-chart="timeline"]')!;
+    expect(pagesSvg).not.toBeNull();
+    expect(timelineSvg).not.toBeNull();
+    // Garante que os SVGs usam as variáveis reais do motor de temas (light/dark aware)
+    expect(pagesSvg.innerHTML).toContain('var(--text-muted)');
+    expect(pagesSvg.innerHTML).toContain('var(--text-strong)');
+    expect(pagesSvg.innerHTML).toContain('var(--border)');
+    expect(pagesSvg.innerHTML).not.toContain('var(--muted)');
+    expect(timelineSvg.innerHTML).toContain('var(--text-muted)');
     expect(document.querySelector('[data-stats-volumes]')?.textContent).toContain('Volume 1 — Abertura');
     expect(document.querySelector('[data-stats-npcs]')?.textContent).toContain('Elena');
     expect(document.querySelector('[data-stats-models]')?.textContent).toContain('gemini-4-hydrogen');

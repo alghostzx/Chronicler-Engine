@@ -82,7 +82,7 @@ function buildPageEvolutionChart(
         y1: y,
         x2: W - padR,
         y2: y,
-        stroke: 'var(--line)',
+        stroke: 'var(--border)',
         'stroke-width': 1,
         'stroke-dasharray': frac === 0 ? '' : '3 3',
       }),
@@ -94,7 +94,7 @@ function buildPageEvolutionChart(
           x: padL - 6,
           y: y + 3,
           'text-anchor': 'end',
-          fill: 'var(--muted)',
+          fill: 'var(--text-muted)',
           'font-size': 10,
         },
         val >= 1000 ? `${(val / 1000).toFixed(1).replace('.', ',')}k` : String(val),
@@ -149,7 +149,7 @@ function buildPageEvolutionChart(
       y1: avgY.toFixed(2),
       x2: W - padR,
       y2: avgY.toFixed(2),
-      stroke: 'var(--ink-strong)',
+      stroke: 'var(--text-strong)',
       'stroke-width': 1.25,
       'stroke-dasharray': '5 4',
       opacity: '0.7',
@@ -162,7 +162,7 @@ function buildPageEvolutionChart(
         x: W - padR - 2,
         y: Math.max(padT + 9, avgY - 4),
         'text-anchor': 'end',
-        fill: 'var(--ink-strong)',
+        fill: 'var(--text-strong)',
         'font-size': 10,
       },
       `média: ${formatNumber(avgWords)} pal.`,
@@ -181,7 +181,7 @@ function buildPageEvolutionChart(
           x: cx.toFixed(1),
           y: H - 6,
           'text-anchor': idx === 0 ? 'start' : idx === pages.length - 1 ? 'end' : 'middle',
-          fill: 'var(--muted)',
+          fill: 'var(--text-muted)',
           'font-size': 10,
         },
         `Pág. ${p.order_index}`,
@@ -223,7 +223,7 @@ function buildTimelineChart(buckets: ChronicleStats['timeline']['buckets']): HTM
         y1: y,
         x2: W - padR,
         y2: y,
-        stroke: 'var(--line)',
+        stroke: 'var(--border)',
         'stroke-width': 1,
         'stroke-dasharray': frac === 0 ? '' : '3 3',
       }),
@@ -231,7 +231,7 @@ function buildTimelineChart(buckets: ChronicleStats['timeline']['buckets']): HTM
     svg.appendChild(
       svgEl(
         'text',
-        { x: padL - 6, y: y + 3, 'text-anchor': 'end', fill: 'var(--muted)', 'font-size': 10 },
+        { x: padL - 6, y: y + 3, 'text-anchor': 'end', fill: 'var(--text-muted)', 'font-size': 10 },
         val >= 1000 ? `${(val / 1000).toFixed(1).replace('.', ',')}k` : String(val),
       ),
     );
@@ -271,7 +271,7 @@ function buildTimelineChart(buckets: ChronicleStats['timeline']['buckets']): HTM
     svg.appendChild(
       svgEl(
         'text',
-        { x: cx.toFixed(1), y: H - 6, 'text-anchor': 'middle', fill: 'var(--muted)', 'font-size': 10 },
+        { x: cx.toFixed(1), y: H - 6, 'text-anchor': 'middle', fill: 'var(--text-muted)', 'font-size': 10 },
         b.label,
       ),
     );
