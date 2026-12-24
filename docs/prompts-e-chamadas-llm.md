@@ -71,7 +71,7 @@ Montado por `buildNarratorRequest` ([`src/ai/contextBuilder.ts`](../src/ai/conte
   "properties": {
     "narrative_text": {
       "type": "string",
-      "description": "A expansão literária em prosa do turno atual."
+      "description": "A expansão literária em prosa do turno atual, sempre dividida em parágrafos e falas separados por quebras de linha duplas (\\n\\n) — nunca em um único bloco contínuo."
     },
     "dialogue_trigger": {
       "type": "object",
