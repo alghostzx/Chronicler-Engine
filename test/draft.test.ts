@@ -23,7 +23,10 @@ describe('autosave do rascunho de página nova', () => {
       payload: { draft_prompt: 'Abro a porta pesada da biblioteca e chamo por Elena.' },
     });
     expect(put.statusCode).toBe(200);
-    expect(put.json()).toEqual({ draft_prompt: 'Abro a porta pesada da biblioteca e chamo por Elena.' });
+    expect(put.json()).toMatchObject({
+      draft_prompt: 'Abro a porta pesada da biblioteca e chamo por Elena.',
+    });
+    expect(typeof put.json().draft_updated_at).toBe('number');
 
     const detail = (await t.app.inject({ method: 'GET', url: `/api/sessions/${s.id}` })).json();
     expect(detail.session.draft_prompt).toBe('Abro a porta pesada da biblioteca e chamo por Elena.');
@@ -35,7 +38,7 @@ describe('autosave do rascunho de página nova', () => {
       payload: { draft_prompt: '' },
     });
     expect(clear.statusCode).toBe(200);
-    expect(clear.json()).toEqual({ draft_prompt: '' });
+    expect(clear.json()).toMatchObject({ draft_prompt: '' });
   });
 
   it('valida tamanho máximo (20000), corpo e sessão inexistente', async () => {

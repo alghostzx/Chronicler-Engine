@@ -174,35 +174,91 @@ export class TurnRunner {
       sharedContext?: string;
       /** Textos já gerados das partes 1..(K-1) preservadas numa regeneração em cascata. */
       preservedParts?: string[];
+      /** Metadados opcionais para checkpoint incremental em `session_pending_work` (`kind = 'composed'`). */
+      checkpoint?: {
+        mode: 'next' | 'regenerate';
+        targetPageId?: string;
+        playerInstruction: string;
+        partTitles: string[];
+        laterCount?: number;
+      };
       meta?: JobMeta;
       persist: (result: NarratorResult, model: string, generatedParts: string[]) => PersistOutcome;
     },
   ): Promise<void> {
-    const { session, parts } = opts;
+    const { session, parts, checkpoint } = opts;
     this.assertSessionFree(session.id);
     const gateway = this.ctx.gatewayProvider();
     const model = await this.ctx.models.resolve(session);
+
+    const buildCheckpointParts = () =>
+      parts.map((prompt, idx) => ({
+        title: (checkpoint?.partTitles[idx] ?? '').trim() || `Parte ${idx + 1}`,
+        prompt,
+      }));
+
+    const saveCheckpoint = (
+      generatedChunks: string[],
+      lastTrigger: NarratorResult['dialogue_trigger'] | undefined,
+      errorMessage?: string,
+    ) => {
+      if (!checkpoint) return;
+      this.ctx.repos.pendingWork.upsert(session.id, 'composed', {
+        mode: checkpoint.mode,
+        ...(checkpoint.targetPageId ? { target_page_id: checkpoint.targetPageId } : {}),
+        player_instruction: checkpoint.playerInstruction,
+        shared_context: opts.sharedContext ?? '',
+        parts: buildCheckpointParts(),
+        generated_parts: [...generatedChunks],
+        ...(lastTrigger ? { last_trigger: lastTrigger } : {}),
+        model,
+        ...(errorMessage ? { error_message: errorMessage } : {}),
+        ...(checkpoint.laterCount && checkpoint.laterCount > 0 ? { later_count: checkpoint.laterCount } : {}),
+      });
+    };
+
+    if (checkpoint) {
+      // Ao iniciar a narração composta, o plano de decomposição vira checkpoint ativo.
+      this.ctx.repos.pendingWork.delete(session.id, 'decompose');
+    }
+
+    const preserved = (opts.preservedParts ?? []).map((t) => t.trim());
+    const generatedChunks: string[] = [...preserved];
+    let lastTrigger: NarratorResult['dialogue_trigger'] = { activate: false };
 
     const job = this.jobs.start(session.id, 'narrative_composed', {
       meta: opts.meta,
       formatError: (err) => {
         req.log.error({ err }, 'Falha na geração da página composta');
-        return friendlyError(err);
+        const msg = friendlyError(err);
+        if (checkpoint) {
+          if (generatedChunks.length > 0) {
+            saveCheckpoint(generatedChunks, lastTrigger, msg);
+          } else {
+            this.ctx.repos.pendingWork.delete(session.id, 'composed');
+          }
+        }
+        return msg;
       },
       run: async (handle) => {
         handle.emit('start', { model, job_id: handle.id, kind: handle.kind });
 
-        const preserved = (opts.preservedParts ?? []).map((t) => t.trim());
         const startIndex = preserved.length;
-        const generatedChunks: string[] = [...preserved];
-        let lastTrigger: NarratorResult['dialogue_trigger'] = { activate: false };
+        if (checkpoint && generatedChunks.length > 0) {
+          saveCheckpoint(generatedChunks, lastTrigger);
+        }
 
         if (preserved.length > 0) {
           handle.emit('chunk', { text: preserved.join('\n\n') });
         }
 
         for (let i = startIndex; i < parts.length; i++) {
-          if (handle.signal.aborted) throw new JobCancelledError();
+          if (handle.signal.aborted) {
+            if (checkpoint && generatedChunks.length > 0) {
+              saveCheckpoint(generatedChunks, lastTrigger, 'Geração cancelada pelo usuário.');
+            }
+            throw new JobCancelledError();
+          }
           const partNumber = i + 1;
           handle.emit('status', {
             phase: 'composed_part',
@@ -244,13 +300,20 @@ export class TurnRunner {
               partResult = ev.result;
             }
           }
-          if (handle.signal.aborted) throw new JobCancelledError();
+          if (handle.signal.aborted) {
+            if (checkpoint && generatedChunks.length > 0) {
+              saveCheckpoint(generatedChunks, lastTrigger, 'Geração cancelada pelo usuário.');
+            }
+            throw new JobCancelledError();
+          }
           if (!partResult) throw new NarratorResponseError(`O Narrador não devolveu texto para a parte ${partNumber}.`);
 
           generatedChunks.push(partResult.narrative_text.trim());
           if (partNumber === parts.length) {
             lastTrigger = partResult.dialogue_trigger;
           }
+          // Salva checkpoint incremental imediatamente após cada parte concluída para nunca perder chamadas pagas.
+          saveCheckpoint(generatedChunks, lastTrigger);
         }
 
         const combinedText = generatedChunks.filter((t) => t.length > 0).join('\n\n');

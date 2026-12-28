@@ -1,5 +1,13 @@
-import { api, ApiError, cancelActiveJob, dismissActiveJob, streamActiveJob } from '../../api';
-import { autoGrow, countPages, h, mount, openModal, toast } from '../../dom';
+import {
+  api,
+  ApiError,
+  cancelActiveJob,
+  deletePendingWork,
+  savePendingWork,
+  streamActiveJob,
+  type PendingDecomposePayload,
+} from '../../api';
+import { autoGrow, confirmModal, countPages, h, mount, openModal, toast } from '../../dom';
 import { icon } from '../../icons';
 
 export interface DecomposedPart {
@@ -27,6 +35,12 @@ export interface DecomposeModalOptions {
   initialTargetParts?: number;
   /** Orientação previamente digitada (para restaurar após F5). */
   initialGuidance?: string;
+  /** ID da última página ativa conhecida pelo cliente (trava otimista contra estado velho). */
+  expectedLastPageId?: string | null;
+  /** Callback quando o plano salvo é descartado explicitamente pelo botão Cancelar. */
+  onDiscarded?: () => void;
+  /** Callback quando o servidor rejeita por `stale_state` para sincronizar a tela. */
+  onStaleState?: () => void;
   onConfirm: (result: { parts: string[]; partTitles: string[]; sharedContext: string }) => void;
 }
 
@@ -49,7 +63,6 @@ export function openDecomposeModal(opts: DecomposeModalOptions): void {
 
   let closed = false;
   let busy = false;
-  let hasServerResult = Boolean(opts.initialPlan);
   let nextKey = 1;
   let sharedContext = opts.initialPlan?.shared_context ?? '';
   let sharedExpanded = false;
@@ -60,18 +73,79 @@ export function openDecomposeModal(opts: DecomposeModalOptions): void {
   let guidanceText = opts.initialGuidance ?? '';
   let targetPartsValue = opts.initialTargetParts ? String(opts.initialTargetParts) : ''; // '' = Auto, '2'..'10' = número fixo
   let streamController: AbortController | null = null;
+  let autosaveTimer: ReturnType<typeof setTimeout> | null = null;
+  let dirty = false;
+  let discarded = false;
+
+  const buildPendingPayload = (): PendingDecomposePayload => {
+    const targetParts = targetPartsValue ? Number(targetPartsValue) : undefined;
+    return {
+      player_instruction: playerInstruction,
+      ...(beforePageId ? { before_page_id: beforePageId } : {}),
+      ...(laterCount > 0 ? { later_count: laterCount } : {}),
+      ...(targetParts !== undefined ? { target_parts: targetParts } : {}),
+      ...(guidanceText.trim() ? { guidance: guidanceText.trim() } : {}),
+      shared_context: sharedContext,
+      parts: parts.map((p, i) => ({
+        title: p.title.trim() || `Parte ${i + 1}`,
+        prompt: p.prompt,
+      })),
+    };
+  };
+
+  const cancelAutosave = (): void => {
+    if (autosaveTimer !== null) {
+      clearTimeout(autosaveTimer);
+      autosaveTimer = null;
+    }
+  };
+
+  const flushAutosave = (keepalive = false): void => {
+    cancelAutosave();
+    if (!dirty || discarded || parts.length < 2) return;
+    dirty = false;
+    void savePendingWork(sessionId, 'decompose', buildPendingPayload(), { keepalive }).catch(() => undefined);
+  };
+
+  const scheduleAutosave = (): void => {
+    if (discarded || parts.length < 2) return;
+    dirty = true;
+    cancelAutosave();
+    autosaveTimer = setTimeout(() => {
+      autosaveTimer = null;
+      flushAutosave(false);
+    }, 600);
+  };
+
+  const onPageHide = (): void => flushAutosave(true);
+  if (typeof window !== 'undefined') window.addEventListener('pagehide', onPageHide);
 
   const originalClose = modal.close;
   modal.close = () => {
     closed = true;
     streamController?.abort();
     streamController = null;
-    if (hasServerResult) {
-      hasServerResult = false;
-      void dismissActiveJob(sessionId).catch(() => undefined);
-    }
+    if (typeof window !== 'undefined') window.removeEventListener('pagehide', onPageHide);
+    flushAutosave(true);
     originalClose();
   };
+
+  async function handleCancelPlan(): Promise<void> {
+    if (parts.length >= 2) {
+      const ok = await confirmModal(
+        'Descartar plano de decomposição?',
+        'O plano gerado pela IA e suas edições nos sub-prompts serão apagados permanentemente.',
+        { confirmLabel: 'Descartar', danger: true },
+      );
+      if (!ok) return;
+      discarded = true;
+      dirty = false;
+      cancelAutosave();
+      void deletePendingWork(sessionId, 'decompose').catch(() => undefined);
+      opts.onDiscarded?.();
+    }
+    modal.close();
+  }
 
   function buildTargetPartsSelect(): HTMLSelectElement {
     const sel = h(
@@ -209,6 +283,7 @@ export function openDecomposeModal(opts: DecomposeModalOptions): void {
       );
       contextTa.addEventListener('input', () => {
         sharedContext = contextTa.value;
+        scheduleAutosave();
       });
       sharedBody = contextTa;
     }
@@ -265,6 +340,7 @@ export function openDecomposeModal(opts: DecomposeModalOptions): void {
           );
           ta.addEventListener('input', () => {
             part.prompt = ta.value;
+            scheduleAutosave();
           });
           body = ta;
         }
@@ -301,6 +377,7 @@ export function openDecomposeModal(opts: DecomposeModalOptions): void {
                   onClick: () => {
                     expandedParts.delete(part.key);
                     parts.splice(idx, 1);
+                    scheduleAutosave();
                     renderPlan();
                   },
                 },
@@ -344,6 +421,7 @@ export function openDecomposeModal(opts: DecomposeModalOptions): void {
                 const key = nextKey++;
                 parts.push({ key, title: `Parte ${parts.length + 1}`, prompt: '' });
                 expandedParts.add(key);
+                scheduleAutosave();
                 renderPlan();
               },
             },
@@ -398,9 +476,10 @@ export function openDecomposeModal(opts: DecomposeModalOptions): void {
             toast('Mantenha ao menos 2 partes preenchidas para a página composta.', 'error');
             return;
           }
-          // A confirmação inicia um novo job que já substitui o resultado retido no servidor;
-          // evita um DELETE /active-job concorrente e desnecessário.
-          hasServerResult = false;
+          // A confirmação inicia um novo job composto que já substitui o plano salvo no servidor.
+          discarded = true;
+          dirty = false;
+          cancelAutosave();
           modal.close();
           opts.onConfirm({
             parts: valid.map((p) => p.prompt),
@@ -433,14 +512,15 @@ export function openDecomposeModal(opts: DecomposeModalOptions): void {
       h(
         'div',
         { class: 'flex flex-wrap justify-end gap-2 border-t border-line pt-3' },
-        h('button', { class: 'btn', type: 'button', disabled: busy, onClick: () => modal.close() }, 'Cancelar'),
+        h('button', { class: 'btn', type: 'button', disabled: busy, onClick: () => void handleCancelPlan() }, 'Cancelar'),
         confirmBtn,
       ),
     );
   }
 
   function applyPlan(plan: DecomposePlan): void {
-    hasServerResult = true;
+    dirty = false;
+    cancelAutosave();
     sharedContext = plan.shared_context;
     sharedExpanded = false;
     expandedParts.clear();
@@ -464,6 +544,9 @@ export function openDecomposeModal(opts: DecomposeModalOptions): void {
         ...(beforePageId ? { before_page_id: beforePageId } : {}),
         ...(targetParts !== undefined ? { target_parts: targetParts } : {}),
         ...(!includeRecentContext ? { include_recent_context: false } : {}),
+        ...(!beforePageId && includeRecentContext && opts.expectedLastPageId !== undefined
+          ? { expected_last_page_id: opts.expectedLastPageId }
+          : {}),
       });
       if (closed) return;
       applyPlan(res);
@@ -472,6 +555,12 @@ export function openDecomposeModal(opts: DecomposeModalOptions): void {
     } catch (err) {
       if (closed) return;
       busy = false;
+      if (err instanceof ApiError && err.code === 'stale_state') {
+        toast(err.message, 'info');
+        modal.close();
+        opts.onStaleState?.();
+        return;
+      }
       const msg =
         err instanceof ApiError && err.code === 'missing_api_key'
           ? 'Configure a chave da API em “Opções”, no menu inicial.'

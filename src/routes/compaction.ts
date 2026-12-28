@@ -20,10 +20,10 @@ export function registerCompactionRoutes(app: FastifyInstance, ctx: AppContext):
     return session;
   };
 
-  // --- Minuta da sinopse (não grava nada) ------------------------------------------------------
+  // --- Minuta da sinopse (persiste em session_pending_work para sobreviver a F5/restart) -------
   app.post<{
     Params: { id: string };
-    Body?: { covered_page_end_index?: number } | null;
+    Body?: { covered_page_end_index?: number; expected_last_page_id?: string | null } | null;
   }>(
     '/api/sessions/:id/compact/preview',
     {
@@ -34,6 +34,7 @@ export function registerCompactionRoutes(app: FastifyInstance, ctx: AppContext):
           additionalProperties: false,
           properties: {
             covered_page_end_index: { type: 'integer', minimum: 1 },
+            expected_last_page_id: { type: ['string', 'null'] },
           },
         },
       },
@@ -41,6 +42,16 @@ export function registerCompactionRoutes(app: FastifyInstance, ctx: AppContext):
     async (req) => {
       const session = requireCompactable(req.params.id);
       const active = repos.pages.listActive(session.id);
+      if (req.body?.expected_last_page_id !== undefined) {
+        const actual = active.at(-1)?.id ?? null;
+        if (actual !== req.body.expected_last_page_id) {
+          throw new HttpError(
+            409,
+            'A crônica foi atualizada em outra aba ou dispositivo. Sincronizando o estado atual…',
+            'stale_state',
+          );
+        }
+      }
       if (active.length < 2) {
         throw new HttpError(409, 'É preciso ao menos 2 páginas ativas para compactar a crônica.');
       }
@@ -83,17 +94,17 @@ export function registerCompactionRoutes(app: FastifyInstance, ctx: AppContext):
           summary = summary.trim();
           if (summary.length === 0) throw new HttpError(502, 'O modelo não devolveu nenhuma sinopse.');
 
-          return {
-            result: {
-              summary_text: summary,
-              covered_page_start_index: split.past[0]!.order_index,
-              covered_page_end_index: split.past.at(-1)!.order_index,
-              pages_to_archive: split.past.length,
-              pages_to_keep: split.keep.length,
-              next_volume_number: repos.archives.list(session.id).length + 1,
-              model,
-            },
+          const result = {
+            summary_text: summary,
+            covered_page_start_index: split.past[0]!.order_index,
+            covered_page_end_index: split.past.at(-1)!.order_index,
+            pages_to_archive: split.past.length,
+            pages_to_keep: split.keep.length,
+            next_volume_number: repos.archives.list(session.id).length + 1,
+            model,
           };
+          repos.pendingWork.upsert(session.id, 'compaction', result);
+          return { result };
         },
       });
 
@@ -101,7 +112,7 @@ export function registerCompactionRoutes(app: FastifyInstance, ctx: AppContext):
     },
   );
 
-  // --- Refinamento da sinopse (auditoria e enriquecimento contra o original) ------------------
+  // --- Refinamento da sinopse (assíncrono + persistido em session_pending_work) ----------------
   app.post<{
     Params: { id: string };
     Body: { current_summary: string; covered_page_end_index: number };
@@ -139,44 +150,55 @@ export function registerCompactionRoutes(app: FastifyInstance, ctx: AppContext):
         );
       }
 
-      return turns.withClaim(session.id, async () => {
-        const gateway = ctx.gatewayProvider();
-        const model = await ctx.models.resolve(session);
-        const archives = repos.archives.list(session.id);
-        const { systemInstruction, userText } = buildCompactionRefineRequest({
-          session,
-          archives,
-          past: split.past,
-          currentSummary,
-        });
+      const gateway = ctx.gatewayProvider();
+      const model = await ctx.models.resolve(session);
+      const archives = repos.archives.list(session.id);
+      const { systemInstruction, userText } = buildCompactionRefineRequest({
+        session,
+        archives,
+        past: split.past,
+        currentSummary,
+      });
+      const existingTitle = repos.pendingWork.get(session.id, 'compaction')?.payload.title;
 
-        let summary = '';
-        try {
+      const job = turns.jobs.start(session.id, 'compaction_refine', {
+        retainOnComplete: true,
+        meta: { covered_page_end_index: split.past.at(-1)!.order_index },
+        formatError: (err) => {
+          req.log.error({ err }, 'Falha ao refinar a sinopse');
+          return friendlyError(err).replace('narrativa', 'sinopse');
+        },
+        run: async (handle) => {
+          handle.emit('start', { model, job_id: handle.id, kind: handle.kind });
+          let summary = '';
           for await (const fragment of gateway.streamGenerate({
             model,
             systemInstruction,
             userText,
+            signal: handle.signal,
             idleTimeoutMs: COMPACTION_IDLE_TIMEOUT_MS,
           })) {
             summary += fragment;
           }
-        } catch (err) {
-          req.log.error({ err }, 'Falha ao refinar a sinopse');
-          throw new HttpError(502, friendlyError(err).replace('narrativa', 'sinopse'));
-        }
-        summary = summary.trim();
-        if (summary.length === 0) throw new HttpError(502, 'O modelo não devolveu nenhuma sinopse.');
+          summary = summary.trim();
+          if (summary.length === 0) throw new HttpError(502, 'O modelo não devolveu nenhuma sinopse.');
 
-        return {
-          summary_text: summary,
-          covered_page_start_index: split.past[0]!.order_index,
-          covered_page_end_index: split.past.at(-1)!.order_index,
-          pages_to_archive: split.past.length,
-          pages_to_keep: split.keep.length,
-          next_volume_number: repos.archives.list(session.id).length + 1,
-          model,
-        };
+          const result = {
+            ...(existingTitle ? { title: existingTitle } : {}),
+            summary_text: summary,
+            covered_page_start_index: split.past[0]!.order_index,
+            covered_page_end_index: split.past.at(-1)!.order_index,
+            pages_to_archive: split.past.length,
+            pages_to_keep: split.keep.length,
+            next_volume_number: repos.archives.list(session.id).length + 1,
+            model,
+          };
+          repos.pendingWork.upsert(session.id, 'compaction', result);
+          return { result };
+        },
       });
+
+      return turns.jobs.waitForResult(job);
     },
   );
 
@@ -235,6 +257,7 @@ export function registerCompactionRoutes(app: FastifyInstance, ctx: AppContext):
           });
           const archived = repos.pages.archiveRange(session.id, start, end);
           // Sinopses dos volumes são injetadas dinamicamente no contexto do Narrador, sem poluir world_context.
+          repos.pendingWork.delete(session.id, 'compaction');
           repos.sessions.touch(session.id);
           const updated = repos.sessions.get(session.id)!;
           return { archive, session: updated, archived_pages: archived };

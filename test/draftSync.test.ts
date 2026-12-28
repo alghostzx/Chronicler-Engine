@@ -29,7 +29,7 @@ describe('createDraftSync', () => {
     sync.onChange('Olá mundo');
     expect(sync.value).toBe('Olá mundo');
     expect(sync.status).toBe('saving');
-    expect(localStorage.getItem(draftStorageKey('sess-1'))).toBe('Olá mundo');
+    expect(JSON.parse(localStorage.getItem(draftStorageKey('sess-1'))!).text).toBe('Olá mundo');
     expect(saved).toHaveLength(0);
 
     await vi.advanceTimersByTimeAsync(500);
@@ -67,7 +67,7 @@ describe('createDraftSync', () => {
     sync1.onChange('Texto offline');
     await vi.advanceTimersByTimeAsync(200);
     expect(sync1.status).toBe('error');
-    expect(localStorage.getItem(draftStorageKey('sess-3'))).toBe('Texto offline');
+    expect(JSON.parse(localStorage.getItem(draftStorageKey('sess-3'))!).text).toBe('Texto offline');
     sync1.dispose();
 
     // Ao reabrir a sessão com rede restaurada, restaura a pendência local e envia para o servidor
@@ -124,5 +124,33 @@ describe('createDraftSync', () => {
     expect(calls).toEqual([{ text: 'Digitando antes de sair', keepalive: true }]);
     clearLocalDraft('sess-5');
     expect(localStorage.getItem(draftStorageKey('sess-5'))).toBeNull();
+  });
+
+  it('reconcileWithServer adota servidor quando mais novo e preserva rascunho local quando mais novo', async () => {
+    const pushed: string[] = [];
+    const sync = createDraftSync({
+      sessionId: 'sess-6',
+      serverDraft: 'Inicial',
+      serverUpdatedAt: 1000,
+      debounceMs: 500,
+      saveFn: async (text) => {
+        pushed.push(text);
+      },
+    });
+
+    // Servidor tem versão mais nova (ts=2000 > local=1000) -> adota servidor
+    expect(sync.reconcileWithServer('Do celular', 2000)).toBe(true);
+    expect(sync.value).toBe('Do celular');
+    expect(pushed).toHaveLength(0);
+
+    // Usuário edita localmente (ts = Date.now(), bem maior que 2000)
+    sync.onChange('Editado aqui no PC');
+    // Servidor ainda está em ts=2000 -> cliente preserva edição local e envia para o servidor
+    expect(sync.reconcileWithServer('Do celular', 2000)).toBe(false);
+    expect(sync.value).toBe('Editado aqui no PC');
+    await Promise.resolve();
+    expect(pushed).toEqual(['Editado aqui no PC']);
+
+    sync.dispose();
   });
 });

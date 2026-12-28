@@ -27,6 +27,8 @@ export interface Session {
   share_enabled: boolean;
   /** Rascunho salvo automaticamente do prompt de página nova (vazio quando não há rascunho). */
   draft_prompt: string;
+  /** Timestamp (epoch ms) da última alteração no `draft_prompt` (0 = nunca editado). */
+  draft_updated_at?: number;
   created_at: string;
   updated_at: string;
 }
@@ -203,8 +205,11 @@ export type ActiveJobKind =
   | 'dialogue_narrate'
   | 'dialogue_message'
   | 'dialogue_prepare_brains'
+  | 'dialogue_generate_brain'
+  | 'dialogue_edit_brain'
   | 'decompose'
-  | 'compaction_preview';
+  | 'compaction_preview'
+  | 'compaction_refine';
 
 export interface ActiveJobSnapshot {
   id: string;
@@ -223,10 +228,71 @@ export interface ActiveJobSnapshot {
     target_parts?: number;
     guidance?: string;
     covered_page_end_index?: number;
+    npc_name?: string;
+    participant_id?: string;
+    brain_mode?: 'create' | 'edit';
   };
   result?: unknown;
   error?: string;
   created_at: number;
+}
+
+export type PendingWorkKind = 'composed' | 'decompose' | 'compaction' | 'npc_brain';
+
+export interface PendingComposedPayload {
+  mode: 'next' | 'regenerate';
+  target_page_id?: string;
+  player_instruction: string;
+  shared_context: string;
+  parts: { title: string; prompt: string }[];
+  generated_parts: string[];
+  model?: string;
+  error_message?: string;
+  later_count?: number;
+}
+
+export interface PendingDecomposePayload {
+  player_instruction: string;
+  before_page_id?: string;
+  later_count?: number;
+  target_parts?: number;
+  guidance?: string;
+  shared_context: string;
+  parts: { title: string; prompt: string }[];
+}
+
+export interface PendingCompactionPayload extends CompactionPreview {
+  title?: string;
+}
+
+export interface PendingNpcBrainPayload {
+  dialogue_id: string;
+  mode: 'create' | 'edit';
+  participant_id?: string;
+  npc_name: string;
+  hint?: string;
+  generated_brain: string;
+  model?: string;
+}
+
+export interface PendingWorkPayloadMap {
+  composed: PendingComposedPayload;
+  decompose: PendingDecomposePayload;
+  compaction: PendingCompactionPayload;
+  npc_brain: PendingNpcBrainPayload;
+}
+
+export interface PendingWorkEntry<K extends PendingWorkKind = PendingWorkKind> {
+  kind: K;
+  payload: PendingWorkPayloadMap[K];
+  updated_at: number;
+}
+
+export interface PendingWorkMap {
+  composed?: PendingWorkEntry<'composed'>;
+  decompose?: PendingWorkEntry<'decompose'>;
+  compaction?: PendingWorkEntry<'compaction'>;
+  npc_brain?: PendingWorkEntry<'npc_brain'>;
 }
 
 export interface SessionDetail {
@@ -236,6 +302,7 @@ export interface SessionDetail {
   archived_pages?: ArchivedPageSummary[];
   active_dialogue: Dialogue | null;
   active_job?: ActiveJobSnapshot | null;
+  pending_work?: PendingWorkMap;
   tts_enabled?: boolean;
   /** Percentual de HP restante para exibir alerta persistente na Doca (0 = desligado, padrão 20). */
   hp_alert_percent?: number;
@@ -533,6 +600,32 @@ export function cancelActiveJob(sessionId: string): Promise<{ cancelled: boolean
 /** Dispensa um resultado pronto de modal ou erro retido no servidor. */
 export function dismissActiveJob(sessionId: string): Promise<{ dismissed: boolean }> {
   return api<{ dismissed: boolean }>('DELETE', `/api/sessions/${sessionId}/active-job`);
+}
+
+/** Persiste (autosave) um trabalho pendente editado em modal no SQLite do servidor. */
+export function savePendingWork<K extends 'decompose' | 'compaction' | 'npc_brain'>(
+  sessionId: string,
+  kind: K,
+  payload: PendingWorkPayloadMap[K],
+  opts?: { keepalive?: boolean },
+): Promise<{ entry: PendingWorkEntry<K> }> {
+  if (opts?.keepalive) {
+    return fetch(`/api/sessions/${encodeURIComponent(sessionId)}/pending-work/${kind}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ payload }),
+      keepalive: true,
+    }).then(async (res) => {
+      if (!res.ok) throw await toApiError(res);
+      return (await res.json()) as { entry: PendingWorkEntry<K> };
+    });
+  }
+  return api<{ entry: PendingWorkEntry<K> }>('PUT', `/api/sessions/${sessionId}/pending-work/${kind}`, { payload });
+}
+
+/** Descarta explicitamente um trabalho pendente salvo no SQLite do servidor. */
+export function deletePendingWork(sessionId: string, kind: PendingWorkKind): Promise<{ deleted: boolean }> {
+  return api<{ deleted: boolean }>('DELETE', `/api/sessions/${sessionId}/pending-work/${kind}`);
 }
 
 export interface DialogueRoundHandlers {

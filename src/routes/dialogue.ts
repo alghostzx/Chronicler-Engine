@@ -138,6 +138,7 @@ export function registerDialogueRoutes(app: FastifyInstance, ctx: AppContext): v
         throw new HttpError(400, 'Informe o nome e o cérebro (persona) do personagem.');
       }
       const participant = repos.dialogues.addParticipant(dialogue.id, npcName, prompt);
+      repos.pendingWork.delete(dialogue.session_id, 'npc_brain');
       const updated = repos.dialogues.get(dialogue.id)!;
       return reply.code(201).send({
         participant,
@@ -186,6 +187,7 @@ export function registerDialogueRoutes(app: FastifyInstance, ctx: AppContext): v
         patch.dynamic_system_prompt = trimmed;
       }
       const participant = repos.dialogues.updateParticipant(existing.id, patch)!;
+      repos.pendingWork.delete(dialogue.session_id, 'npc_brain');
       const updated = repos.dialogues.get(dialogue.id)!;
       return {
         participant,
@@ -219,7 +221,10 @@ export function registerDialogueRoutes(app: FastifyInstance, ctx: AppContext): v
     },
   );
 
-  app.post<{ Params: { id: string }; Body: { npc_name: string; hint?: string } }>(
+  app.post<{
+    Params: { id: string };
+    Body: { npc_name: string; hint?: string; participant_id?: string; mode?: 'create' | 'edit' };
+  }>(
     '/api/dialogue/:id/participants/generate-brain',
     {
       schema: {
@@ -231,6 +236,8 @@ export function registerDialogueRoutes(app: FastifyInstance, ctx: AppContext): v
           properties: {
             npc_name: { type: 'string', minLength: 1, maxLength: 120 },
             hint: { type: 'string', maxLength: 4000 },
+            participant_id: { type: 'string', minLength: 1 },
+            mode: { type: 'string', enum: ['create', 'edit'] },
           },
         },
       },
@@ -238,11 +245,17 @@ export function registerDialogueRoutes(app: FastifyInstance, ctx: AppContext): v
     async (req) => {
       const dialogue = requireActiveDialogue(req.params.id);
       const session = requireSession(repos, dialogue.session_id);
-      return generateParticipantBrain(ctx, req.log, dialogue, session, req.body.npc_name, req.body.hint);
+      return generateParticipantBrain(ctx, req.log, dialogue, session, req.body.npc_name, req.body.hint, {
+        participantId: req.body.participant_id,
+        mode: req.body.mode,
+      });
     },
   );
 
-  app.post<{ Params: { id: string }; Body: { npc_name: string; current_brain: string; hint?: string } }>(
+  app.post<{
+    Params: { id: string };
+    Body: { npc_name: string; current_brain: string; hint?: string; participant_id?: string };
+  }>(
     '/api/dialogue/:id/participants/edit-brain',
     {
       schema: {
@@ -255,6 +268,7 @@ export function registerDialogueRoutes(app: FastifyInstance, ctx: AppContext): v
             npc_name: { type: 'string', minLength: 1, maxLength: 120 },
             current_brain: { type: 'string', minLength: 1, maxLength: 20000 },
             hint: { type: 'string', maxLength: 4000 },
+            participant_id: { type: 'string', minLength: 1 },
           },
         },
       },
@@ -270,6 +284,7 @@ export function registerDialogueRoutes(app: FastifyInstance, ctx: AppContext): v
         req.body.npc_name,
         req.body.current_brain,
         req.body.hint,
+        { participantId: req.body.participant_id },
       );
     },
   );
@@ -281,6 +296,7 @@ export function registerDialogueRoutes(app: FastifyInstance, ctx: AppContext): v
     async (req, reply) => {
       const dialogue = requireActiveDialogue(req.params.id);
       const session = requireSession(repos, dialogue.session_id);
+      repos.pendingWork.delete(session.id, 'npc_brain');
       await concludeDialogue(ctx, req, reply, dialogue, session);
     },
   );
@@ -294,6 +310,7 @@ export function registerDialogueRoutes(app: FastifyInstance, ctx: AppContext): v
       if (turns.isBusy(dialogue.session_id) || turns.isBusy(`d:${dialogue.id}`)) {
         throw new HttpError(409, 'Há uma operação em andamento neste diálogo.');
       }
+      repos.pendingWork.delete(dialogue.session_id, 'npc_brain');
       repos.dialogues.delete(dialogue.id);
       return reply.code(204).send();
     },
