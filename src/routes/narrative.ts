@@ -30,8 +30,24 @@ const instructionBody = {
     composed_parts: composedPartsSchema,
     composed_part_titles: composedPartTitlesSchema,
     composed_shared_context: { type: 'string', maxLength: 20000 },
+    expected_last_page_id: { type: ['string', 'null'] },
   },
 };
+
+function assertExpectedLastPage(
+  expected: string | null | undefined,
+  activePages: { id: string }[],
+): void {
+  if (expected === undefined) return;
+  const actual = activePages.at(-1)?.id ?? null;
+  if (actual !== expected) {
+    throw new HttpError(
+      409,
+      'A crônica foi atualizada em outra aba ou dispositivo. Sincronizando o estado atual…',
+      'stale_state',
+    );
+  }
+}
 
 export function registerNarrativeRoutes(app: FastifyInstance, ctx: AppContext): void {
   const { repos, turns, audio } = ctx;
@@ -49,6 +65,7 @@ export function registerNarrativeRoutes(app: FastifyInstance, ctx: AppContext): 
       before_page_id?: string;
       target_parts?: number;
       include_recent_context?: boolean;
+      expected_last_page_id?: string | null;
     };
   }>(
     '/api/sessions/:id/narrative/decompose',
@@ -65,6 +82,7 @@ export function registerNarrativeRoutes(app: FastifyInstance, ctx: AppContext): 
             before_page_id: { type: 'string', minLength: 1 },
             target_parts: { type: 'integer', minimum: 2, maximum: 10 },
             include_recent_context: { type: 'boolean' },
+            expected_last_page_id: { type: ['string', 'null'] },
           },
         },
       },
@@ -76,12 +94,18 @@ export function registerNarrativeRoutes(app: FastifyInstance, ctx: AppContext): 
         throw new HttpError(400, 'Informe o esboço do jogador para decompor.');
       }
       const includeRecentContext = req.body.include_recent_context !== false;
-      let recentPages = includeRecentContext ? repos.pages.listActive(session.id) : [];
+      const allActive = repos.pages.listActive(session.id);
+      if (!req.body.before_page_id) {
+        assertExpectedLastPage(req.body.expected_last_page_id, allActive);
+      }
+      let recentPages = includeRecentContext ? allActive : [];
+      let laterCount = 0;
       if (req.body.before_page_id) {
         const target = requirePage(repos, req.body.before_page_id);
         if (target.session_id !== session.id) {
           throw new HttpError(404, 'Página não encontrada nesta sessão.');
         }
+        laterCount = allActive.filter((p) => p.order_index > target.order_index).length;
         if (includeRecentContext) {
           recentPages = recentPages.filter((p) => p.order_index < target.order_index);
         }
@@ -102,6 +126,7 @@ export function registerNarrativeRoutes(app: FastifyInstance, ctx: AppContext): 
         meta: {
           player_instruction: instruction,
           ...(req.body.before_page_id ? { before_page_id: req.body.before_page_id } : {}),
+          ...(laterCount > 0 ? { later_count: laterCount } : {}),
           ...(req.body.target_parts !== undefined ? { target_parts: req.body.target_parts } : {}),
           ...(req.body.guidance?.trim() ? { guidance: req.body.guidance.trim() } : {}),
         },
@@ -116,11 +141,133 @@ export function registerNarrativeRoutes(app: FastifyInstance, ctx: AppContext): 
             raw += fragment;
           }
           const result = parseDecomposeResponse(raw);
+          repos.pendingWork.upsert(session.id, 'decompose', {
+            player_instruction: instruction,
+            ...(req.body.before_page_id ? { before_page_id: req.body.before_page_id } : {}),
+            ...(laterCount > 0 ? { later_count: laterCount } : {}),
+            ...(req.body.target_parts !== undefined ? { target_parts: req.body.target_parts } : {}),
+            ...(req.body.guidance?.trim() ? { guidance: req.body.guidance.trim() } : {}),
+            shared_context: result.shared_context,
+            parts: result.parts,
+          });
           return { result };
         },
       });
 
       return turns.jobs.waitForResult(job);
+    },
+  );
+
+  // --- Retomada de página composta interrompida (checkpoint incremental) ----------------------
+  app.post<{ Params: { id: string } }>(
+    '/api/sessions/:id/narrative/composed/resume',
+    { schema: { params: idParams } },
+    async (req, reply) => {
+      const session = getSession(req.params.id);
+      checkNoActiveDialogue(session.id);
+      const pending = repos.pendingWork.get(session.id, 'composed');
+      if (!pending) {
+        throw new HttpError(404, 'Nenhuma página composta interrompida encontrada para retomar.');
+      }
+      const p = pending.payload;
+      const active = repos.pages.listActive(session.id);
+      const archives = repos.archives.list(session.id);
+      const composedParts = p.parts.map((part) => part.prompt);
+      const partTitles = p.parts.map((part) => part.title);
+
+      if (p.mode === 'regenerate' && p.target_page_id) {
+        const page = getPage(p.target_page_id);
+        assertNotArchived(page, 'regeneradas');
+        const precedingPages = active.filter((b) => b.order_index < page.order_index);
+        const following = active.filter((b) => b.order_index > page.order_index);
+
+        await turns.runComposed(req, reply, {
+          session,
+          archives,
+          precedingPages,
+          parts: composedParts,
+          sharedContext: p.shared_context,
+          preservedParts: p.generated_parts,
+          checkpoint: {
+            mode: 'regenerate',
+            targetPageId: page.id,
+            playerInstruction: p.player_instruction,
+            partTitles,
+            laterCount: following.length,
+          },
+          meta: { replace_id: page.id },
+          persist: (result, model, generatedParts) => {
+            const outcome = repos.transaction(() => {
+              const discarded = repos.pages.deleteAfter(session.id, page.order_index);
+              repos.pages.replaceGeneration(page.id, {
+                player_instruction: p.player_instruction,
+                generated_text: result.narrative_text,
+                model_identifier: model,
+                shared_context: p.shared_context,
+              });
+              repos.pages.replaceParts(
+                page.id,
+                p.shared_context,
+                composedParts.map((prompt, idx) => ({
+                  title: (partTitles[idx] ?? '').trim() || `Parte ${idx + 1}`,
+                  prompt,
+                  generated_text: generatedParts[idx] ?? '',
+                })),
+              );
+              const updated = repos.pages.get(page.id)!;
+              repos.audio.delete(page.id);
+              const dialogue = turns.maybeCreateDialogue(session.id, result);
+              repos.pendingWork.delete(session.id, 'composed');
+              repos.pendingWork.delete(session.id, 'decompose');
+              repos.sessions.touch(session.id);
+              return { page: updated, discarded, dialogue };
+            });
+            audio.cancelMany([page.id, ...following.map((f) => f.id)]);
+            repos.audio.reclaim();
+            return outcome;
+          },
+        });
+        return;
+      }
+
+      await turns.runComposed(req, reply, {
+        session,
+        archives,
+        precedingPages: active,
+        parts: composedParts,
+        sharedContext: p.shared_context,
+        preservedParts: p.generated_parts,
+        checkpoint: {
+          mode: 'next',
+          playerInstruction: p.player_instruction,
+          partTitles,
+        },
+        persist: (result, model, generatedParts) =>
+          repos.transaction(() => {
+            const inserted = repos.pages.append(session.id, {
+              player_instruction: p.player_instruction,
+              generated_text: result.narrative_text,
+              model_identifier: model,
+              shared_context: p.shared_context,
+            });
+            repos.pages.replaceParts(
+              inserted.id,
+              p.shared_context,
+              composedParts.map((prompt, idx) => ({
+                title: (partTitles[idx] ?? '').trim() || `Parte ${idx + 1}`,
+                prompt,
+                generated_text: generatedParts[idx] ?? '',
+              })),
+            );
+            const page = repos.pages.get(inserted.id)!;
+            const dialogue = turns.maybeCreateDialogue(session.id, result);
+            repos.pendingWork.delete(session.id, 'composed');
+            repos.pendingWork.delete(session.id, 'decompose');
+            repos.sessions.setDraftPrompt(session.id, '');
+            repos.sessions.touch(session.id);
+            return { page, discarded: 0, dialogue };
+          }),
+      });
     },
   );
 
@@ -132,6 +279,7 @@ export function registerNarrativeRoutes(app: FastifyInstance, ctx: AppContext): 
       composed_parts?: string[];
       composed_part_titles?: string[];
       composed_shared_context?: string;
+      expected_last_page_id?: string | null;
     };
   }>(
     '/api/sessions/:id/narrative/next',
@@ -146,6 +294,7 @@ export function registerNarrativeRoutes(app: FastifyInstance, ctx: AppContext): 
       }
 
       const precedingPages = repos.pages.listActive(session.id);
+      assertExpectedLastPage(req.body.expected_last_page_id, precedingPages);
       const archives = repos.archives.list(session.id);
       const sharedContext = (req.body.composed_shared_context ?? '').trim();
       const partTitles = req.body.composed_part_titles ?? [];
@@ -157,6 +306,11 @@ export function registerNarrativeRoutes(app: FastifyInstance, ctx: AppContext): 
           precedingPages,
           parts: composedParts,
           sharedContext,
+          checkpoint: {
+            mode: 'next',
+            playerInstruction: instruction,
+            partTitles,
+          },
           persist: (result, model, generatedParts) =>
             repos.transaction(() => {
               const inserted = repos.pages.append(session.id, {
@@ -176,6 +330,8 @@ export function registerNarrativeRoutes(app: FastifyInstance, ctx: AppContext): 
               );
               const page = repos.pages.get(inserted.id)!;
               const dialogue = turns.maybeCreateDialogue(session.id, result);
+              repos.pendingWork.delete(session.id, 'composed');
+              repos.pendingWork.delete(session.id, 'decompose');
               repos.sessions.setDraftPrompt(session.id, '');
               repos.sessions.touch(session.id);
               return { page, discarded: 0, dialogue };
@@ -378,6 +534,13 @@ export function registerNarrativeRoutes(app: FastifyInstance, ctx: AppContext): 
           parts: composedParts,
           sharedContext,
           preservedParts,
+          checkpoint: {
+            mode: 'regenerate',
+            targetPageId: page.id,
+            playerInstruction: instruction,
+            partTitles,
+            laterCount: following.length,
+          },
           meta: { replace_id: page.id },
           persist: (result, model, generatedParts) => {
             const outcome = repos.transaction(() => {
@@ -400,6 +563,8 @@ export function registerNarrativeRoutes(app: FastifyInstance, ctx: AppContext): 
               const updated = repos.pages.get(page.id)!;
               repos.audio.delete(page.id);
               const dialogue = turns.maybeCreateDialogue(session.id, result);
+              repos.pendingWork.delete(session.id, 'composed');
+              repos.pendingWork.delete(session.id, 'decompose');
               repos.sessions.touch(session.id);
               return { page: updated, discarded, dialogue };
             });

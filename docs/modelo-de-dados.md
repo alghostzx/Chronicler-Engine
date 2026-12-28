@@ -1,6 +1,6 @@
 # Modelo de dados e migrações
 
-O SQLite roda localmente (por padrão em `./data/chronicler.db`; `/data/chronicler.db` no contêiner) com o driver síncrono `better-sqlite3`. A fonte da verdade do schema é [`src/db/schema.ts`](../src/db/schema.ts) (`SCHEMA_VERSION = 13`); este documento explica o que cada parte significa. Todos os IDs usam **UUIDv7** (RFC 9562).
+O SQLite roda localmente (por padrão em `./data/chronicler.db`; `/data/chronicler.db` no contêiner) com o driver síncrono `better-sqlite3`. A fonte da verdade do schema é [`src/db/schema.ts`](../src/db/schema.ts) (`SCHEMA_VERSION = 14`); este documento explica o que cada parte significa. Todos os IDs usam **UUIDv7** (RFC 9562).
 
 ## Tabelas
 
@@ -10,6 +10,7 @@ erDiagram
   sessions ||--o{ chronicle_archives : tem
   sessions ||--o{ dialogue_sessions : tem
   sessions ||--o{ share_covers : tem
+  sessions ||--o{ session_pending_work : tem
   narrative_pages ||--o{ narrative_page_parts : tem
   narrative_pages ||--o| page_audio : "tem (BLOB MP3)"
   narrative_pages ||--o{ page_audio_chunks : "tem (BLOBs WAV)"
@@ -23,7 +24,7 @@ Todas as tabelas filhas usam `ON DELETE CASCADE`: excluir uma sessão apaga pág
 | Tabela | Papel |
 | --- | --- |
 | `app_settings` | Configurações globais em chave/valor: chave da API, modelo padrão, padrões de voz (`tts_*`), `narrator_cache` e `hp_alert_percent` |
-| `sessions` | Uma crônica: `title`, `system_rules`, `world_context`, `active_theme` (`medieval`, `aventura`, `cyberpunk`, `pos-apocaliptico`, `contemporaneo`), `token_limit` (1.000.000), `model` (`NULL` = padrão global), `tts_auto` (`NULL` = herda o padrão global; vale para páginas de prosa e de diálogo), `share_enabled` (`0`/`1`, irreversível depois de ligado), `draft_prompt` (rascunho salvo automaticamente do prompt de página nova na Doca) |
+| `sessions` | Uma crônica: `title`, `system_rules`, `world_context`, `active_theme` (`medieval`, `aventura`, `cyberpunk`, `pos-apocaliptico`, `contemporaneo`), `token_limit` (1.000.000), `model` (`NULL` = padrão global), `tts_auto` (`NULL` = herda o padrão global; vale para páginas de prosa e de diálogo), `share_enabled` (`0`/`1`, irreversível depois de ligado), `draft_prompt` (rascunho salvo automaticamente do prompt de página nova na Doca) e `draft_updated_at` (timestamp em ms da última edição do rascunho) |
 | `narrative_pages` | As páginas do Tome (abaixo) |
 | `narrative_page_parts` | Sub-partes persistidas de páginas compostas (`part_index`, `title`, `prompt`, `generated_text`), permitindo edição direta por parte e regeneração em cascata |
 | `chronicle_archives` | Um volume por compactação: `volume_number`, `title` (título opcional do volume), `summary_text` (a sinopse revisada, injetada dinamicamente no contexto da IA) e a faixa `covered_page_start_index`…`covered_page_end_index`. `UNIQUE (session_id, volume_number)` |
@@ -33,6 +34,7 @@ Todas as tabelas filhas usam `ON DELETE CASCADE`: excluir uma sessão apaga pág
 | `page_audio` | O MP3 de cada página narrada (BLOB), em tabela separada para que listar páginas nunca carregue áudio |
 | `page_audio_chunks` | Cache dos trechos individuais sintetizados (WAV) de cada página, permitindo síntese incremental após edições pontuais de texto |
 | `share_covers` | Cache das capas PNG (`800×1200`, BLOB) geradas para permalinks de páginas e EPUBs de volumes, invalidadas automaticamente via `fingerprint` quando o tema ou o título muda |
+| `session_pending_work` | Trabalhos de IA pendentes por sessão `(session_id, kind)` com `kind` em `composed`, `decompose`, `compaction` ou `npc_brain`, preservando checkpoints incrementais de páginas compostas e rascunhos de modais contra fechamento de aba, F5 e reinício do contêiner |
 
 ### `narrative_pages`
 

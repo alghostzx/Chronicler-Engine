@@ -36,11 +36,14 @@
  * Versão 13: persistência das sub-partes de páginas compostas (`narrative_pages.shared_context` e
  * tabela filha `narrative_page_parts`).
  *
+ * Versão 14: persistência de trabalhos de IA pendentes (`session_pending_work`) e timestamp de rascunho
+ * (`sessions.draft_updated_at`) para sincronização segura entre clientes.
+ *
  * A partir da versão 4 o projeto (alpha) migra bancos existentes: ver `migrations.ts`. Esta constante
  * descreve o schema de um banco NOVO; a ordem das colunas acrescentadas é a mesma dos `ALTER TABLE`
  * da migração (um teste confere que os dois caminhos geram o mesmo schema).
  */
-export const SCHEMA_VERSION = 13;
+export const SCHEMA_VERSION = 14;
 
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS app_settings (
@@ -61,7 +64,8 @@ CREATE TABLE IF NOT EXISTS sessions (
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     share_enabled INTEGER NOT NULL DEFAULT 0 CHECK (share_enabled IN (0, 1)),
-    draft_prompt TEXT NOT NULL DEFAULT ''
+    draft_prompt TEXT NOT NULL DEFAULT '',
+    draft_updated_at INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS narrative_pages (
@@ -194,4 +198,13 @@ CREATE TABLE IF NOT EXISTS share_covers (
 
 CREATE INDEX IF NOT EXISTS idx_share_covers_session ON share_covers(session_id);
 CREATE INDEX IF NOT EXISTS idx_narrative_page_parts_page ON narrative_page_parts(page_id, part_index);
+
+CREATE TABLE IF NOT EXISTS session_pending_work (
+    session_id TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('composed', 'decompose', 'compaction', 'npc_brain')),
+    payload TEXT NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (session_id, kind),
+    FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE CASCADE
+);
 `;

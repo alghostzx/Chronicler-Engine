@@ -1,5 +1,15 @@
-import { api, ApiError, cancelActiveJob, dismissActiveJob, streamActiveJob, type CompactionPreview, type Page } from '../api';
-import { focusFieldOnDesktop, h, openModal, toast } from '../dom';
+import {
+  api,
+  ApiError,
+  cancelActiveJob,
+  deletePendingWork,
+  savePendingWork,
+  streamActiveJob,
+  type CompactionPreview,
+  type Page,
+  type PendingCompactionPayload,
+} from '../api';
+import { confirmModal, focusFieldOnDesktop, h, openModal, toast } from '../dom';
 import { icon } from '../icons';
 
 /** Calcula a página limite sugerida (~75% do peso em caracteres, preservando ao menos a última página). */
@@ -26,7 +36,14 @@ export async function openCompaction(
   sessionId: string,
   activePages: Page[],
   nextVolumeNumber = 1,
-  resume?: { initialPreview?: CompactionPreview; initialRunning?: boolean; coveredPageEndIndex?: number },
+  resume?: {
+    initialPreview?: PendingCompactionPayload;
+    initialRunning?: boolean;
+    coveredPageEndIndex?: number;
+    expectedLastPageId?: string | null;
+    onDiscarded?: () => void;
+    onStaleState?: () => void;
+  },
 ): Promise<boolean> {
   const sorted = [...activePages].sort((a, b) => a.order_index - b.order_index);
   if (sorted.length < 2) {
@@ -40,8 +57,10 @@ export async function openCompaction(
   return new Promise((resolve) => {
     let committed = false;
     let closed = false;
-    let hasServerPreview = Boolean(resume?.initialPreview);
-    let currentPreview: CompactionPreview | null = resume?.initialPreview ?? null;
+    let discarded = false;
+    let dirty = false;
+    let autosaveTimer: ReturnType<typeof setTimeout> | null = null;
+    let currentPreview: PendingCompactionPayload | null = resume?.initialPreview ?? null;
     let generating = false;
     let streamController: AbortController | null = null;
 
@@ -107,19 +126,69 @@ export async function openCompaction(
       h('div', { class: 'composer-bar composer-bar-sep' }, refineBtn, commitBtn),
     );
 
+    const cancelAutosave = (): void => {
+      if (autosaveTimer !== null) {
+        clearTimeout(autosaveTimer);
+        autosaveTimer = null;
+      }
+    };
+
+    const flushAutosave = (keepalive = false): void => {
+      cancelAutosave();
+      if (!dirty || discarded || committed || !currentPreview) return;
+      dirty = false;
+      const payload: PendingCompactionPayload = {
+        ...currentPreview,
+        ...(titleInput.value.trim() ? { title: titleInput.value.trim() } : { title: '' }),
+        summary_text: ta.value,
+      };
+      void savePendingWork(sessionId, 'compaction', payload, { keepalive }).catch(() => undefined);
+    };
+
+    const scheduleAutosave = (): void => {
+      if (discarded || committed || !currentPreview) return;
+      dirty = true;
+      cancelAutosave();
+      autosaveTimer = setTimeout(() => {
+        autosaveTimer = null;
+        flushAutosave(false);
+      }, 600);
+    };
+
+    const onPageHide = (): void => flushAutosave(true);
+    if (typeof window !== 'undefined') window.addEventListener('pagehide', onPageHide);
+
+    ta.addEventListener('input', scheduleAutosave);
+    titleInput.addEventListener('input', scheduleAutosave);
+
     const modal = openModal('Compactar Crônica', h('div'), {
       wide: true,
       onClose: () => {
         closed = true;
         streamController?.abort();
         streamController = null;
-        if (hasServerPreview && !committed) {
-          hasServerPreview = false;
-          void dismissActiveJob(sessionId).catch(() => undefined);
-        }
+        if (typeof window !== 'undefined') window.removeEventListener('pagehide', onPageHide);
+        flushAutosave(true);
         resolve(committed);
       },
     });
+
+    async function handleCancelCompaction(): Promise<void> {
+      if (currentPreview && !committed) {
+        const ok = await confirmModal(
+          'Descartar sinopse?',
+          'A sinopse gerada pela IA e suas edições serão apagadas permanentemente.',
+          { confirmLabel: 'Descartar', danger: true },
+        );
+        if (!ok) return;
+        discarded = true;
+        dirty = false;
+        cancelAutosave();
+        void deletePendingWork(sessionId, 'compaction').catch(() => undefined);
+        resume?.onDiscarded?.();
+      }
+      modal.close();
+    }
 
     const updateSummaryInfo = () => {
       const endOrder = Number(select.value);
@@ -154,10 +223,14 @@ export async function openCompaction(
 
     select.addEventListener('change', updateSummaryInfo);
 
-    const showPreviewEditor = (preview: CompactionPreview) => {
+    const showPreviewEditor = (preview: PendingCompactionPayload) => {
       currentPreview = preview;
-      hasServerPreview = true;
+      dirty = false;
+      cancelAutosave();
       select.value = String(preview.covered_page_end_index);
+      if (typeof preview.title === 'string' && !titleInput.value) {
+        titleInput.value = preview.title;
+      }
       ta.value = preview.summary_text;
       commitBtn.setAttribute('aria-label', `Consolidar Volume ${preview.next_volume_number}`);
       commitBtn.replaceChildren(icon('check', 15), `Consolidar Volume ${preview.next_volume_number}`);
@@ -211,11 +284,18 @@ export async function openCompaction(
       try {
         const preview = await api<CompactionPreview>('POST', `/api/sessions/${sessionId}/compact/preview`, {
           covered_page_end_index: endOrder,
+          ...(resume?.expectedLastPageId !== undefined ? { expected_last_page_id: resume.expectedLastPageId } : {}),
         });
         if (closed) return;
         showPreviewEditor(preview);
       } catch (err) {
         if (closed) return;
+        if (err instanceof ApiError && err.code === 'stale_state') {
+          toast(err.message, 'info');
+          modal.close();
+          resume?.onStaleState?.();
+          return;
+        }
         const message = err instanceof ApiError ? err.message : 'Falha ao compactar a crônica.';
         toast(message, 'error');
         if (!currentPreview) {
@@ -250,10 +330,7 @@ export async function openCompaction(
       refineBtn.disabled = true;
       commitBtn.disabled = true;
 
-      const previousStatus = statusArea.cloneNode(true);
-      statusArea.replaceChildren(
-        h('p', { class: 'text-sm text-muted cursor-blink' }, 'Auditando o texto original e enriquecendo a sinopse…'),
-      );
+      showGeneratingStatus('Auditando o texto original e enriquecendo a sinopse…');
 
       const endOrder = Number(select.value);
       try {
@@ -261,7 +338,10 @@ export async function openCompaction(
           current_summary: ta.value,
           covered_page_end_index: endOrder,
         });
-        currentPreview = refined;
+        if (closed) return;
+        currentPreview = { ...refined, ...(titleInput.value.trim() ? { title: titleInput.value.trim() } : {}) };
+        dirty = false;
+        cancelAutosave();
         ta.value = refined.summary_text;
         toast('Sinopse revisada e enriquecida.', 'success');
         statusArea.replaceChildren(
@@ -274,6 +354,7 @@ export async function openCompaction(
         );
         focusFieldOnDesktop(ta);
       } catch (err) {
+        if (closed) return;
         const message = err instanceof ApiError ? err.message : 'Falha ao refinar a sinopse.';
         toast(message, 'error');
         statusArea.replaceChildren(
@@ -347,7 +428,7 @@ export async function openCompaction(
         h(
           'div',
           { class: 'flex flex-wrap justify-end gap-2' },
-          h('button', { class: 'btn', type: 'button', onClick: () => modal.close() }, 'Cancelar'),
+          h('button', { class: 'btn', type: 'button', onClick: () => void handleCancelCompaction() }, 'Cancelar'),
           generateBtn,
         ),
       ),

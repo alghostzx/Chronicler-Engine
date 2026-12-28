@@ -2,12 +2,12 @@
  * Autosave do rascunho de prompt de página nova (por crônica).
  *
  * Estratégia:
- * - Fonte da verdade: servidor (`sessions.draft_prompt`, via `PUT /api/sessions/:id/draft`).
+ * - Fonte da verdade: servidor (`sessions.draft_prompt` + `sessions.draft_updated_at`, via `PUT /api/sessions/:id/draft`).
  * - Debounce curto (~500 ms) para não bombardear o servidor a cada tecla.
- * - Fallback local imediato (`localStorage`): gravado enquanto há edição pendente ainda não
+ * - Fallback local imediato (`localStorage` com timestamp): gravado enquanto há edição pendente ainda não
  *   confirmada pelo servidor e removido assim que a versão mais recente é confirmada (`200 OK`).
- *   Isso garante zero perda ao fechar a aba/ficar offline sem nunca sobrescrever edições mais
- *   recentes vindas de outro aparelho.
+ * - Reconciliação (`reconcileWithServer`): o servidor vence sempre, exceto quando o rascunho local tem
+ *   timestamp estritamente mais novo que `serverUpdatedAt`.
  * - Flush com `keepalive: true` em `pagehide` e ao desmontar a tela (`dispose()`).
  */
 
@@ -17,32 +17,50 @@ export interface DraftSyncOptions {
   sessionId: string;
   /** Valor inicial vindo do servidor (`session.draft_prompt`). */
   serverDraft: string;
+  /** Timestamp (epoch ms) do rascunho inicial vindo do servidor (`session.draft_updated_at`). */
+  serverUpdatedAt?: number;
   /** Intervalo de debounce em ms (padrão: 500). */
   debounceMs?: number;
   /** Callback chamado sempre que o status visual mudar. */
   onStatusChange?: (status: DraftStatus) => void;
   /** Função de envio injetável (para testes). Padrão: `fetch` para `/api/sessions/:id/draft`. */
-  saveFn?: (text: string, opts: { keepalive: boolean }) => Promise<void>;
+  saveFn?: (text: string, opts: { keepalive: boolean; updatedAt: number }) => Promise<void>;
 }
 
 const KEY_PREFIX = 'chronicler:draft:';
 const MAX_DRAFT_LEN = 20_000;
 
+interface StoredLocalDraft {
+  text: string;
+  updatedAt: number;
+}
+
 export function draftStorageKey(sessionId: string): string {
   return `${KEY_PREFIX}${sessionId}`;
 }
 
-function readPendingLocal(sessionId: string): string | null {
+function readPendingLocal(sessionId: string): StoredLocalDraft | null {
   try {
-    return localStorage.getItem(draftStorageKey(sessionId));
+    const raw = localStorage.getItem(draftStorageKey(sessionId));
+    if (raw === null) return null;
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      if (parsed && typeof parsed === 'object' && typeof (parsed as StoredLocalDraft).text === 'string') {
+        const rec = parsed as StoredLocalDraft;
+        return { text: rec.text, updatedAt: typeof rec.updatedAt === 'number' ? rec.updatedAt : Date.now() };
+      }
+    } catch {
+      // Compatibilidade com entradas antigas salvas como texto puro
+    }
+    return { text: raw, updatedAt: Date.now() };
   } catch {
     return null;
   }
 }
 
-function writePendingLocal(sessionId: string, text: string): void {
+function writePendingLocal(sessionId: string, text: string, updatedAt: number): void {
   try {
-    localStorage.setItem(draftStorageKey(sessionId), text);
+    localStorage.setItem(draftStorageKey(sessionId), JSON.stringify({ text, updatedAt }));
   } catch {
     // Modo privado / cota cheia: segue apenas com sincronização no servidor.
   }
@@ -56,11 +74,11 @@ export function clearLocalDraft(sessionId: string): void {
   }
 }
 
-async function defaultSave(sessionId: string, text: string, keepalive: boolean): Promise<void> {
+async function defaultSave(sessionId: string, text: string, keepalive: boolean, updatedAt: number): Promise<void> {
   const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/draft`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ draft_prompt: text }),
+    body: JSON.stringify({ draft_prompt: text, updated_at: updatedAt }),
     keepalive,
   });
   if (!res.ok) {
@@ -73,8 +91,16 @@ export interface DraftSyncController {
   readonly value: string;
   /** Status atual de sincronização. */
   readonly status: DraftStatus;
+  /** Timestamp local da última edição não confirmada (0 se sincronizado). */
+  readonly localUpdatedAt: number;
   /** Chamado a cada evento `input` na textarea do prompt de página nova. */
   onChange(text: string): void;
+  /**
+   * Reconcilia o estado local com uma leitura mais recente do servidor.
+   * Regra: o servidor vence sempre, exceto quando há rascunho local com timestamp mais novo que `serverUpdatedAt`.
+   * Retorna `true` se o valor local foi substituído pelo do servidor.
+   */
+  reconcileWithServer(serverDraft: string, serverUpdatedAt: number): boolean;
   /**
    * Chamado quando uma nova página é gerada com sucesso: o servidor já zerou `draft_prompt`
    * na mesma transação, então limpamos estado local, timers e indicador sem disparar outro PUT.
@@ -88,11 +114,16 @@ export interface DraftSyncController {
 
 export function createDraftSync(opts: DraftSyncOptions): DraftSyncController {
   const debounceMs = opts.debounceMs ?? 500;
-  const saveFn = opts.saveFn ?? ((text, { keepalive }) => defaultSave(opts.sessionId, text, keepalive));
+  const saveFn =
+    opts.saveFn ?? ((text, { keepalive, updatedAt }) => defaultSave(opts.sessionId, text, keepalive, updatedAt));
 
+  const serverInitUpdatedAt = opts.serverUpdatedAt ?? 0;
   const pendingLocal = readPendingLocal(opts.sessionId);
-  let currentValue = pendingLocal !== null ? pendingLocal : opts.serverDraft;
+  const useLocal = pendingLocal !== null && pendingLocal.updatedAt > serverInitUpdatedAt;
+
+  let currentValue = useLocal ? pendingLocal.text : opts.serverDraft;
   let lastSyncedValue = opts.serverDraft;
+  let localUpdatedAt = useLocal ? pendingLocal.updatedAt : serverInitUpdatedAt;
   let status: DraftStatus = currentValue.trim() === '' ? 'idle' : 'saved';
   let seq = 0;
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -120,24 +151,24 @@ export function createDraftSync(opts: DraftSyncOptions): DraftSyncController {
       return;
     }
     const mySeq = ++seq;
+    const ts = localUpdatedAt || Date.now();
     setStatus('saving');
     try {
-      await saveFn(toSend, { keepalive });
+      await saveFn(toSend, { keepalive, updatedAt: ts });
       if (mySeq !== seq) return; // Houve edição mais recente enquanto o PUT estava em voo.
       lastSyncedValue = toSend;
       clearLocalDraft(opts.sessionId);
       setStatus(toSend.trim() === '' ? 'idle' : 'saved');
     } catch {
       if (mySeq !== seq) return;
-      // Mantém a pendência no localStorage para não perder o texto.
-      writePendingLocal(opts.sessionId, currentValue);
+      writePendingLocal(opts.sessionId, currentValue, ts);
       setStatus('error');
     }
   };
 
-  // Se restauramos uma pendência local diferente do servidor (ex.: aba fechou offline), sincroniza já.
+  // Se havia pendência local obsoleta (mais antiga que o servidor), descarta; se for mais nova, sincroniza já.
   if (pendingLocal !== null) {
-    if (pendingLocal === opts.serverDraft) {
+    if (!useLocal || pendingLocal.text === opts.serverDraft) {
       clearLocalDraft(opts.sessionId);
     } else {
       void sendNow(false);
@@ -146,7 +177,7 @@ export function createDraftSync(opts: DraftSyncOptions): DraftSyncController {
 
   const onPageHide = (): void => {
     if (currentValue !== lastSyncedValue) {
-      writePendingLocal(opts.sessionId, currentValue);
+      writePendingLocal(opts.sessionId, currentValue, localUpdatedAt || Date.now());
       void sendNow(true);
     }
   };
@@ -162,8 +193,12 @@ export function createDraftSync(opts: DraftSyncOptions): DraftSyncController {
     get status(): DraftStatus {
       return status;
     },
+    get localUpdatedAt(): number {
+      return localUpdatedAt;
+    },
     onChange(text: string): void {
       currentValue = text;
+      localUpdatedAt = Date.now();
       seq++;
       if (text === lastSyncedValue) {
         cancelTimer();
@@ -171,7 +206,7 @@ export function createDraftSync(opts: DraftSyncOptions): DraftSyncController {
         setStatus(text.trim() === '' ? 'idle' : 'saved');
         return;
       }
-      writePendingLocal(opts.sessionId, text);
+      writePendingLocal(opts.sessionId, text, localUpdatedAt);
       setStatus('saving');
       cancelTimer();
       timer = setTimeout(() => {
@@ -179,11 +214,35 @@ export function createDraftSync(opts: DraftSyncOptions): DraftSyncController {
         void sendNow(false);
       }, debounceMs);
     },
+    reconcileWithServer(serverDraft: string, serverUpdatedAt: number): boolean {
+      const hasNewerLocal = currentValue !== serverDraft && localUpdatedAt > serverUpdatedAt;
+      if (hasNewerLocal) {
+        lastSyncedValue = serverDraft;
+        void sendNow(false);
+        return false;
+      }
+      if (serverDraft === currentValue) {
+        lastSyncedValue = serverDraft;
+        if (serverUpdatedAt > localUpdatedAt) localUpdatedAt = serverUpdatedAt;
+        clearLocalDraft(opts.sessionId);
+        setStatus(currentValue.trim() === '' ? 'idle' : 'saved');
+        return false;
+      }
+      cancelTimer();
+      seq++;
+      currentValue = serverDraft;
+      lastSyncedValue = serverDraft;
+      localUpdatedAt = serverUpdatedAt;
+      clearLocalDraft(opts.sessionId);
+      setStatus(serverDraft.trim() === '' ? 'idle' : 'saved');
+      return true;
+    },
     clearConfirmed(): void {
       cancelTimer();
       seq++;
       currentValue = '';
       lastSyncedValue = '';
+      localUpdatedAt = Date.now();
       clearLocalDraft(opts.sessionId);
       setStatus('idle');
     },
@@ -202,7 +261,7 @@ export function createDraftSync(opts: DraftSyncOptions): DraftSyncController {
         window.removeEventListener('pagehide', onPageHide);
       }
       if (currentValue !== lastSyncedValue) {
-        writePendingLocal(opts.sessionId, currentValue);
+        writePendingLocal(opts.sessionId, currentValue, localUpdatedAt || Date.now());
         void sendNow(true);
       }
     },

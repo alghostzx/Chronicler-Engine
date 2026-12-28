@@ -336,7 +336,7 @@ export async function prepareDialogueBrains(
   return turns.jobs.waitForResult(job);
 }
 
-/** Gera um cérebro de NPC do zero a partir da história e conversa atuais. */
+/** Gera um cérebro de NPC do zero (assíncrono + persistido em `session_pending_work`). */
 export async function generateParticipantBrain(
   ctx: AppContext,
   log: FastifyBaseLogger,
@@ -344,6 +344,7 @@ export async function generateParticipantBrain(
   session: Session,
   rawNpcName: string,
   hint?: string,
+  opts?: { participantId?: string; mode?: 'create' | 'edit' },
 ): Promise<{ dynamic_system_prompt: string }> {
   const npcName = cleanSpeakerName(rawNpcName);
   if (!npcName) throw new HttpError(400, 'Informe o nome do personagem para gerar o cérebro.');
@@ -361,17 +362,46 @@ export async function generateParticipantBrain(
     hint,
     disableCache: true,
   });
-  const dynamic_system_prompt = await streamBrainPrompt(
-    gateway,
-    generateReq,
-    log,
-    'Falha ao gerar o cérebro do NPC',
-    'persona do NPC',
-  );
-  return { dynamic_system_prompt };
+  const brainMode = opts?.mode ?? (opts?.participantId ? 'edit' : 'create');
+
+  const job = ctx.turns.jobs.start(session.id, 'dialogue_generate_brain', {
+    retainOnComplete: true,
+    meta: {
+      dialogue_id: dialogue.id,
+      npc_name: npcName,
+      ...(opts?.participantId ? { participant_id: opts.participantId } : {}),
+      brain_mode: brainMode,
+    },
+    formatError: (err) => {
+      log.error({ err }, 'Falha ao gerar o cérebro do NPC');
+      return friendlyError(err).replace('narrativa', 'persona do NPC');
+    },
+    run: async (handle) => {
+      handle.emit('start', { model, job_id: handle.id, kind: handle.kind });
+      const dynamic_system_prompt = await streamBrainPrompt(
+        gateway,
+        { ...generateReq, signal: handle.signal },
+        log,
+        'Falha ao gerar o cérebro do NPC',
+        'persona do NPC',
+      );
+      ctx.repos.pendingWork.upsert(session.id, 'npc_brain', {
+        dialogue_id: dialogue.id,
+        mode: brainMode,
+        ...(opts?.participantId ? { participant_id: opts.participantId } : {}),
+        npc_name: npcName,
+        ...(hint?.trim() ? { hint: hint.trim() } : {}),
+        generated_brain: dynamic_system_prompt,
+        model,
+      });
+      return { result: { dynamic_system_prompt } };
+    },
+  });
+
+  return ctx.turns.jobs.waitForResult(job);
 }
 
-/** Edita um cérebro de NPC existente aplicando a conversa e a direção autoral. */
+/** Edita um cérebro de NPC existente (assíncrono + persistido em `session_pending_work`). */
 export async function editParticipantBrain(
   ctx: AppContext,
   log: FastifyBaseLogger,
@@ -380,6 +410,7 @@ export async function editParticipantBrain(
   rawNpcName: string,
   rawCurrentBrain: string,
   hint?: string,
+  opts?: { participantId?: string },
 ): Promise<{ dynamic_system_prompt: string }> {
   const npcName = cleanSpeakerName(rawNpcName);
   if (!npcName) throw new HttpError(400, 'Informe o nome do personagem para editar o cérebro.');
@@ -396,14 +427,42 @@ export async function editParticipantBrain(
     currentBrain,
     hint,
   });
-  const dynamic_system_prompt = await streamBrainPrompt(
-    gateway,
-    generateReq,
-    log,
-    'Falha ao editar o cérebro do NPC',
-    'persona do NPC',
-  );
-  return { dynamic_system_prompt };
+
+  const job = ctx.turns.jobs.start(session.id, 'dialogue_edit_brain', {
+    retainOnComplete: true,
+    meta: {
+      dialogue_id: dialogue.id,
+      npc_name: npcName,
+      ...(opts?.participantId ? { participant_id: opts.participantId } : {}),
+      brain_mode: 'edit',
+    },
+    formatError: (err) => {
+      log.error({ err }, 'Falha ao editar o cérebro do NPC');
+      return friendlyError(err).replace('narrativa', 'persona do NPC');
+    },
+    run: async (handle) => {
+      handle.emit('start', { model, job_id: handle.id, kind: handle.kind });
+      const dynamic_system_prompt = await streamBrainPrompt(
+        gateway,
+        { ...generateReq, signal: handle.signal },
+        log,
+        'Falha ao editar o cérebro do NPC',
+        'persona do NPC',
+      );
+      ctx.repos.pendingWork.upsert(session.id, 'npc_brain', {
+        dialogue_id: dialogue.id,
+        mode: 'edit',
+        ...(opts?.participantId ? { participant_id: opts.participantId } : {}),
+        npc_name: npcName,
+        ...(hint?.trim() ? { hint: hint.trim() } : {}),
+        generated_brain: dynamic_system_prompt,
+        model,
+      });
+      return { result: { dynamic_system_prompt } };
+    },
+  });
+
+  return ctx.turns.jobs.waitForResult(job);
 }
 
 /** Encerra o diálogo ativo e o transforma em página narrada (ou substitui a página em "Refazer"). */

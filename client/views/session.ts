@@ -2,6 +2,7 @@ import {
   api,
   ApiError,
   cancelActiveJob,
+  deletePendingWork,
   dismissActiveJob,
   streamActiveJob,
   streamDialogueRound,
@@ -12,6 +13,9 @@ import {
   type Dialogue,
   type DialogueMessage,
   type DialogueParticipant,
+  type PendingComposedPayload,
+  type PendingCompactionPayload,
+  type PendingNpcBrainPayload,
   type SessionDetail,
   type TokenInfo,
   type Session,
@@ -24,6 +28,7 @@ import {
   formatVolumeLabel,
   h,
   mount,
+  openModal,
   paragraphs,
   toast,
 } from '../dom';
@@ -617,13 +622,20 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
     }
   }
 
-  function handleOpenParticipant(p: DialogueParticipant): void {
+  function handleOpenParticipant(p: DialogueParticipant, extra?: { initialPending?: PendingNpcBrainPayload; initialRunning?: boolean }): void {
     if (!dlg) return;
     const dId = dlg.dialogue.id;
     openParticipantModal(p, {
+      sessionId,
       dialogueId: dId,
       canRemove: (dlg.dialogue.participants?.length ?? 0) > 1,
+      initialPending: extra?.initialPending,
+      initialRunning: extra?.initialRunning,
+      onDiscarded: () => {
+        if (detail.pending_work) delete detail.pending_work.npc_brain;
+      },
       onUpdated: (dialogue, messages) => {
+        if (detail.pending_work) delete detail.pending_work.npc_brain;
         if (dlg && dlg.dialogue.id === dId) {
           dlg.dialogue = dialogue;
           if (messages) dlg.messages = messages;
@@ -634,16 +646,184 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
     });
   }
 
-  function handleOpenAddParticipant(): void {
+  function handleOpenAddParticipant(extra?: { initialPending?: PendingNpcBrainPayload; initialRunning?: boolean; initialNpcName?: string }): void {
     if (!dlg) return;
     const dId = dlg.dialogue.id;
-    openAddParticipantModal(dId, (dialogue) => {
-      if (dlg && dlg.dialogue.id === dId) {
-        dlg.dialogue = dialogue;
-        renderTome(false);
-        renderDock();
-      }
-    });
+    openAddParticipantModal(
+      sessionId,
+      dId,
+      (dialogue) => {
+        if (detail.pending_work) delete detail.pending_work.npc_brain;
+        if (dlg && dlg.dialogue.id === dId) {
+          dlg.dialogue = dialogue;
+          renderTome(false);
+          renderDock();
+        }
+      },
+      {
+        initialPending: extra?.initialPending,
+        initialRunning: extra?.initialRunning,
+        initialNpcName: extra?.initialNpcName,
+        onDiscarded: () => {
+          if (detail.pending_work) delete detail.pending_work.npc_brain;
+        },
+      },
+    );
+  }
+
+  async function resumeComposedCheckpoint(): Promise<void> {
+    const cp = detail.pending_work?.composed?.payload;
+    if (!cp || busy) return;
+    const replaceId = cp.mode === 'regenerate' ? cp.target_page_id : undefined;
+    narrativeInFlight = cp.mode === 'next';
+    const ok = await runTurn(`/api/sessions/${sessionId}/narrative/composed/resume`, {}, replaceId);
+    narrativeInFlight = false;
+    if (ok && cp.mode === 'next') draftSync.clearConfirmed();
+    if (!disposed) renderDock();
+  }
+
+  async function discardComposedCheckpoint(): Promise<void> {
+    const cp = detail.pending_work?.composed?.payload;
+    if (!cp || busy) return;
+    const done = cp.generated_parts.length;
+    const ok = await confirmModal(
+      'Descartar página composta interrompida?',
+      `As ${done} ${done === 1 ? 'parte já gerada' : 'partes já geradas'} pela IA serão descartadas permanentemente.`,
+      { confirmLabel: 'Descartar', danger: true },
+    );
+    if (!ok) return;
+    try {
+      await deletePendingWork(sessionId, 'composed');
+      if (detail.pending_work) delete detail.pending_work.composed;
+      renderTome(false);
+      toast('Progresso da página composta descartado.', 'info');
+    } catch (err) {
+      toast((err as Error).message, 'error');
+    }
+  }
+
+  function openInspectComposedPartsModal(cp: PendingComposedPayload): void {
+    const nextPart = Math.min(cp.generated_parts.length + 1, cp.parts.length);
+    const total = cp.parts.length;
+    const cards = cp.generated_parts.map((text, idx) =>
+      h(
+        'section',
+        { class: 'rounded border border-line bg-main p-3 space-y-2' },
+        h(
+          'div',
+          { class: 'font-display text-xs uppercase tracking-wider text-accent' },
+          `Parte ${idx + 1} de ${total}${cp.parts[idx]?.title ? ` — ${cp.parts[idx]!.title}` : ''}`,
+        ),
+        h('div', { class: 'space-y-2 font-reading text-sm leading-6 text-ink' }, ...paragraphs(text)),
+      ),
+    );
+    const modal = openModal(
+      `Partes já geradas (${cp.generated_parts.length} de ${total})`,
+      h(
+        'div',
+        { class: 'space-y-3' },
+        cp.error_message
+          ? h('p', { class: 'rounded border border-hp-low p-2 text-xs text-hp-low' }, `Interrompida por: ${cp.error_message}`)
+          : null,
+        h('div', { class: 'max-h-[55vh] space-y-3 overflow-y-auto pr-1' }, ...cards),
+        h(
+          'div',
+          { class: 'flex flex-wrap justify-end gap-2 border-t border-line pt-3' },
+          h(
+            'button',
+            {
+              class: 'btn btn-danger',
+              type: 'button',
+              onClick: () => {
+                modal.close();
+                void discardComposedCheckpoint();
+              },
+            },
+            'Descartar',
+          ),
+          h(
+            'button',
+            {
+              class: 'btn btn-primary',
+              type: 'button',
+              onClick: () => {
+                modal.close();
+                void resumeComposedCheckpoint();
+              },
+            },
+            icon('layers', 15),
+            cp.generated_parts.length >= total ? 'Finalizar página composta' : `Retomar da parte ${nextPart}`,
+          ),
+        ),
+      ),
+      { wide: true },
+    );
+  }
+
+  function renderComposedCheckpointBanner(): HTMLElement | null {
+    const cp = detail.pending_work?.composed?.payload;
+    if (!cp || busy || ghost || cp.generated_parts.length === 0) return null;
+    const done = cp.generated_parts.length;
+    const total = cp.parts.length;
+    const nextPart = Math.min(done + 1, total);
+    return h(
+      'section',
+      {
+        class: 'rounded-lg border border-accent/50 bg-panel p-4 font-sans space-y-2.5 shadow-sm',
+        'data-composed-checkpoint-banner': 'true',
+      },
+      h(
+        'div',
+        { class: 'flex flex-wrap items-center justify-between gap-2' },
+        h(
+          'div',
+          { class: 'space-y-0.5' },
+          h(
+            'p',
+            { class: 'font-display text-sm uppercase tracking-wider text-strong' },
+            `Página composta interrompida — ${done} de ${total} ${done === 1 ? 'parte pronta' : 'partes prontas'}`,
+          ),
+          cp.error_message
+            ? h('p', { class: 'text-xs text-muted' }, cp.error_message)
+            : h('p', { class: 'text-xs text-muted' }, 'As partes já geradas estão salvas no servidor e não serão pagas novamente.'),
+        ),
+      ),
+      h(
+        'div',
+        { class: 'flex flex-wrap items-center gap-2' },
+        h(
+          'button',
+          {
+            class: 'btn btn-primary text-xs',
+            type: 'button',
+            'data-composed-resume': 'true',
+            onClick: () => void resumeComposedCheckpoint(),
+          },
+          icon('layers', 14),
+          done >= total ? 'Finalizar página composta' : `Retomar da parte ${nextPart}`,
+        ),
+        h(
+          'button',
+          {
+            class: 'btn text-xs',
+            type: 'button',
+            'data-composed-inspect': 'true',
+            onClick: () => openInspectComposedPartsModal(cp),
+          },
+          'Inspecionar partes',
+        ),
+        h(
+          'button',
+          {
+            class: 'btn btn-danger text-xs',
+            type: 'button',
+            'data-composed-discard': 'true',
+            onClick: () => void discardComposedCheckpoint(),
+          },
+          'Descartar',
+        ),
+      ),
+    );
   }
 
   /** Reconstrói o Tome. `stick` força a rolagem ao fim (novo conteúdo). */
@@ -680,6 +860,7 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
       else items.push(pageArticle(b, !!target && b.order_index > target.order_index));
     }
     if (ghost && !ghost.replaceId) items.push(ghostArticle());
+    items.push(renderComposedCheckpointBanner());
     items.push(
       renderDialogueCard({
         ghost,
@@ -714,6 +895,7 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
   const draftSync = createDraftSync({
     sessionId,
     serverDraft: detail.session.draft_prompt ?? '',
+    serverUpdatedAt: detail.session.draft_updated_at ?? 0,
     onStatusChange: (st) => draftWidget.paint(st, !!dlg),
   });
 
@@ -889,17 +1071,20 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
         toast('A conexão com o servidor foi interrompida.', 'error');
       }
     } catch (err) {
-      toast(err instanceof ApiError ? (err.code === 'missing_api_key' ? 'Configure a chave da API em “Opções”, no menu inicial.' : err.message) : 'Falha inesperada.', 'error');
+      if (err instanceof ApiError && err.code === 'stale_state') {
+        toast(err.message, 'info');
+        void syncWithServer(true);
+      } else {
+        toast(err instanceof ApiError ? (err.code === 'missing_api_key' ? 'Configure a chave da API em “Opções”, no menu inicial.' : err.message) : 'Falha inesperada.', 'error');
+      }
     }
     controller = null;
     if (disposed) return gotPage;
 
     ghost = null;
     try {
-      if (gotPage) {
-        await reloadDetail();
-        if (newDialogue || dlg) await loadDialogue();
-      }
+      await reloadDetail();
+      if (gotPage && (newDialogue || dlg)) await loadDialogue();
     } catch (err) {
       toast((err as Error).message, 'error');
     }
@@ -917,6 +1102,11 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
     openDecomposeModal({
       sessionId,
       playerInstruction: text,
+      expectedLastPageId: detail.pages.at(-1)?.id ?? null,
+      onDiscarded: () => {
+        if (detail.pending_work) delete detail.pending_work.decompose;
+      },
+      onStaleState: () => void syncWithServer(true),
       onConfirm: async ({ parts, partTitles, sharedContext }) => {
         narrativeInFlight = true;
         const ok = await runTurn(`/api/sessions/${sessionId}/narrative/next`, {
@@ -924,6 +1114,7 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
           composed_parts: parts,
           composed_part_titles: partTitles,
           ...(sharedContext ? { composed_shared_context: sharedContext } : {}),
+          expected_last_page_id: detail.pages.at(-1)?.id ?? null,
         });
         narrativeInFlight = false;
         if (ok) {
@@ -951,7 +1142,13 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
     if (text === '') return;
     const origin = captureSendOrigin(dockTa);
     narrativeInFlight = true;
-    const ok = await runTurn(`/api/sessions/${sessionId}/narrative/next`, { player_instruction: text }, undefined, false, origin);
+    const ok = await runTurn(
+      `/api/sessions/${sessionId}/narrative/next`,
+      { player_instruction: text, expected_last_page_id: detail.pages.at(-1)?.id ?? null },
+      undefined,
+      false,
+      origin,
+    );
     narrativeInFlight = false;
     if (ok) {
       draftSync.clearConfirmed();
@@ -985,7 +1182,15 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
 
   async function compactChronicle(): Promise<void> {
     if (busy || dlg) return;
-    const ok = await openCompaction(sessionId, detail.pages, detail.archives.length + 1);
+    const saved = detail.pending_work?.compaction?.payload;
+    const ok = await openCompaction(sessionId, detail.pages, detail.archives.length + 1, {
+      ...(saved ? { initialPreview: saved, coveredPageEndIndex: saved.covered_page_end_index } : {}),
+      expectedLastPageId: detail.pages.at(-1)?.id ?? null,
+      onDiscarded: () => {
+        if (detail.pending_work) delete detail.pending_work.compaction;
+      },
+      onStaleState: () => void syncWithServer(true),
+    });
     if (!ok) return;
     try {
       await reloadDetail();
@@ -1202,17 +1407,47 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
       return;
     }
 
-    if (job.kind === 'compaction_preview') {
+    if (job.kind === 'compaction_preview' || job.kind === 'compaction_refine') {
+      const saved = detail.pending_work?.compaction?.payload;
       const ok = await openCompaction(sessionId, detail.pages, detail.archives.length + 1, {
-        initialPreview: job.status === 'completed' ? (job.result as CompactionPreview) : undefined,
+        initialPreview:
+          job.status === 'completed'
+            ? ((job.result as PendingCompactionPayload) ?? saved)
+            : saved,
         initialRunning: job.status === 'running',
-        coveredPageEndIndex: job.meta.covered_page_end_index,
+        coveredPageEndIndex: job.meta.covered_page_end_index ?? saved?.covered_page_end_index,
+        expectedLastPageId: detail.pages.at(-1)?.id ?? null,
+        onDiscarded: () => {
+          if (detail.pending_work) delete detail.pending_work.compaction;
+        },
+        onStaleState: () => void syncWithServer(true),
       });
       if (ok && !disposed) {
         await reloadDetail();
         renderTome(true);
         renderDock();
         void refreshTokens();
+      }
+      return;
+    }
+
+    if (job.kind === 'dialogue_generate_brain' || job.kind === 'dialogue_edit_brain') {
+      if (!dlg || (job.meta.dialogue_id && dlg.dialogue.id !== job.meta.dialogue_id)) return;
+      const saved = detail.pending_work?.npc_brain?.payload;
+      if (job.meta.brain_mode === 'edit' && job.meta.participant_id) {
+        const part = dlg.dialogue.participants?.find((x) => x.id === job.meta.participant_id);
+        if (part) {
+          handleOpenParticipant(part, {
+            initialPending: job.status === 'completed' ? saved : undefined,
+            initialRunning: job.status === 'running',
+          });
+        }
+      } else {
+        handleOpenAddParticipant({
+          initialPending: job.status === 'completed' ? saved : undefined,
+          initialRunning: job.status === 'running',
+          initialNpcName: job.meta.npc_name,
+        });
       }
       return;
     }
@@ -1395,15 +1630,190 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
     if (gotPage) void refreshTokens();
   }
 
+  /** Reabre automaticamente rascunhos de IA persistidos em SQLite (`decompose`, `compaction`, `npc_brain`). */
+  async function resumePendingWork(): Promise<void> {
+    const pw = detail.pending_work;
+    if (!pw || busy) return;
+
+    if (pw.decompose) {
+      const p = pw.decompose.payload;
+      const beforePageId = p.before_page_id;
+      const targetPage = beforePageId ? detail.pages.find((x) => x.id === beforePageId) : undefined;
+      const laterCount = targetPage
+        ? detail.pages.filter((x) => x.order_index > targetPage.order_index).length
+        : (p.later_count ?? 0);
+      openDecomposeModal({
+        sessionId,
+        playerInstruction: p.player_instruction,
+        beforePageId,
+        laterCount,
+        initialPlan: { shared_context: p.shared_context, parts: p.parts },
+        initialTargetParts: p.target_parts,
+        initialGuidance: p.guidance,
+        expectedLastPageId: detail.pages.at(-1)?.id ?? null,
+        onDiscarded: () => {
+          if (detail.pending_work) delete detail.pending_work.decompose;
+        },
+        onStaleState: () => void syncWithServer(true),
+        onConfirm: async ({ parts, partTitles, sharedContext }) => {
+          if (beforePageId) {
+            void runTurn(
+              `/api/narrative/pages/${beforePageId}/regenerate`,
+              {
+                player_instruction: p.player_instruction,
+                confirm_truncate: laterCount > 0,
+                composed_parts: parts,
+                composed_part_titles: partTitles,
+                ...(sharedContext ? { composed_shared_context: sharedContext } : {}),
+              },
+              beforePageId,
+            );
+            return;
+          }
+          narrativeInFlight = true;
+          const ok = await runTurn(`/api/sessions/${sessionId}/narrative/next`, {
+            player_instruction: p.player_instruction,
+            composed_parts: parts,
+            composed_part_titles: partTitles,
+            ...(sharedContext ? { composed_shared_context: sharedContext } : {}),
+            expected_last_page_id: detail.pages.at(-1)?.id ?? null,
+          });
+          narrativeInFlight = false;
+          if (ok) draftSync.clearConfirmed();
+          else restorePulse = true;
+          if (!disposed) renderDock();
+        },
+      });
+      return;
+    }
+
+    if (pw.compaction && !dlg && detail.pages.length >= 2) {
+      const saved = pw.compaction.payload;
+      const ok = await openCompaction(sessionId, detail.pages, detail.archives.length + 1, {
+        initialPreview: saved,
+        coveredPageEndIndex: saved.covered_page_end_index,
+        expectedLastPageId: detail.pages.at(-1)?.id ?? null,
+        onDiscarded: () => {
+          if (detail.pending_work) delete detail.pending_work.compaction;
+        },
+        onStaleState: () => void syncWithServer(true),
+      });
+      if (ok && !disposed) {
+        await reloadDetail();
+        renderTome(true);
+        renderDock();
+        void refreshTokens();
+      }
+      return;
+    }
+
+    if (pw.npc_brain && dlg && pw.npc_brain.payload.dialogue_id === dlg.dialogue.id) {
+      const nb = pw.npc_brain.payload;
+      if (nb.mode === 'edit' && nb.participant_id) {
+        const part = dlg.dialogue.participants?.find((x) => x.id === nb.participant_id);
+        if (part) handleOpenParticipant(part, { initialPending: nb });
+      } else {
+        handleOpenAddParticipant({ initialPending: nb });
+      }
+    }
+  }
+
+  // --- Sincronização entre clientes / abas (foco em campo de texto + visibilitychange) --------
+  let syncing = false;
+  let lastSyncAt = Date.now();
+  const SYNC_THROTTLE_MS = 2000;
+
+  async function syncWithServer(force = false): Promise<void> {
+    if (disposed || syncing || busy) return;
+    const now = Date.now();
+    if (!force && now - lastSyncAt < SYNC_THROTTLE_MS) return;
+    syncing = true;
+    lastSyncAt = now;
+    try {
+      const fresh = await api<SessionDetail>('GET', `/api/sessions/${sessionId}`);
+      if (disposed || busy) return;
+
+      const pagesChanged =
+        fresh.pages.length !== detail.pages.length ||
+        (fresh.pages.at(-1)?.id ?? null) !== (detail.pages.at(-1)?.id ?? null) ||
+        (fresh.pages.at(-1)?.updated_at ?? '') !== (detail.pages.at(-1)?.updated_at ?? '');
+      const archivesChanged = fresh.archives.length !== detail.archives.length;
+      const dialogueChanged = (fresh.active_dialogue?.id ?? null) !== (detail.active_dialogue?.id ?? null);
+      const pendingChanged = JSON.stringify(fresh.pending_work ?? {}) !== JSON.stringify(detail.pending_work ?? {});
+      const sessionMetaChanged =
+        fresh.session.title !== detail.session.title ||
+        fresh.session.updated_at !== detail.session.updated_at;
+
+      const draftAdopted = draftSync.reconcileWithServer(
+        fresh.session.draft_prompt ?? '',
+        fresh.session.draft_updated_at ?? 0,
+      );
+
+      if (pagesChanged || archivesChanged || dialogueChanged || pendingChanged || sessionMetaChanged) {
+        detail = fresh;
+        titleEl.textContent = fresh.session.title;
+        if (dialogueChanged) {
+          if (fresh.active_dialogue) await loadDialogue();
+          else dlg = null;
+        }
+        if (editingId === null) renderTome(false);
+        drawer.refresh();
+        if (pagesChanged || archivesChanged) void refreshTokens();
+      } else {
+        detail = { ...detail, session: fresh.session, active_job: fresh.active_job, pending_work: fresh.pending_work };
+      }
+
+      if (draftAdopted && !dlg && dockTa) {
+        dockTa.value = draftSync.value;
+        draftWidget.paint(draftSync.status, false);
+      } else if (dialogueChanged || pagesChanged) {
+        renderDock();
+      }
+
+      if (fresh.active_job?.status === 'running') {
+        void resumeActiveJob(fresh.active_job);
+      }
+    } catch {
+      // Falha silenciosa em sync oportunista (ex.: rede oscilou)
+    } finally {
+      syncing = false;
+    }
+  }
+
+  const onFocusIn = (e: FocusEvent): void => {
+    const t = e.target as HTMLElement | null;
+    if (!t) return;
+    if (t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && (t as HTMLInputElement).type !== 'checkbox' && (t as HTMLInputElement).type !== 'radio')) {
+      void syncWithServer(false);
+    }
+  };
+  const onVisibilityChange = (): void => {
+    if (typeof document !== 'undefined' && !document.hidden) {
+      void syncWithServer(false);
+    }
+  };
+  if (typeof document !== 'undefined') {
+    document.addEventListener('focusin', onFocusIn);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+  }
+
   // --- Início ------------------------------------------------------------------------------------------
   if (detail.active_dialogue) await loadDialogue(); // reconexão pós-reload
   renderTome(true);
   renderDock();
   void refreshTokens(); // evento: abrir a sessão
-  if (detail.active_job) void resumeActiveJob(detail.active_job);
+  if (detail.active_job) {
+    void resumeActiveJob(detail.active_job);
+  } else if (detail.pending_work) {
+    void resumePendingWork();
+  }
 
   return () => {
     disposed = true;
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('focusin', onFocusIn);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    }
     draftWidget.dispose();
     draftSync.dispose();
     controller?.abort();

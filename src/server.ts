@@ -64,7 +64,7 @@ export async function buildApp(config: AppConfig, opts: BuildAppOptions = {}): P
 
   app.setErrorHandler((err: Error & { statusCode?: number; validation?: unknown }, req, reply) => {
     if (err instanceof HttpError) {
-      return reply.code(err.statusCode).send({ error: err.message });
+      return reply.code(err.statusCode).send({ error: err.message, ...(err.code ? { code: err.code } : {}) });
     }
     if (err instanceof MissingApiKeyError) {
       return reply.code(409).send({ error: err.message, code: 'missing_api_key' });

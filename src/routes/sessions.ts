@@ -81,6 +81,7 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: AppContext): vo
       archived_pages: archivedPages,
       active_dialogue: active ? publicDialogue(active, repos.dialogues.listParticipants(active.id)) : null,
       active_job: ctx.turns.jobs.getSnapshot(session.id),
+      pending_work: repos.pendingWork.listMap(session.id),
       tts_enabled: ctx.audio.getSettings().enabled,
       hp_alert_percent: getHpAlertPercent((k) => repos.settings.get(k)),
     };
@@ -199,7 +200,7 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: AppContext): vo
   );
 
   // Salva (ou limpa) o rascunho de prompt de uma página nova na Doca.
-  app.put<{ Params: { id: string }; Body: { draft_prompt: string } }>(
+  app.put<{ Params: { id: string }; Body: { draft_prompt: string; updated_at?: number } }>(
     '/api/sessions/:id/draft',
     {
       schema: {
@@ -208,14 +209,81 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: AppContext): vo
           type: 'object',
           required: ['draft_prompt'],
           additionalProperties: false,
-          properties: { draft_prompt: { type: 'string', minLength: 0, maxLength: 20000 } },
+          properties: {
+            draft_prompt: { type: 'string', minLength: 0, maxLength: 20000 },
+            updated_at: { type: 'integer', minimum: 0 },
+          },
         },
       },
     },
     async (req) => {
       requireSession(req.params.id);
-      const session = repos.sessions.setDraftPrompt(req.params.id, req.body.draft_prompt)!;
-      return { draft_prompt: session.draft_prompt };
+      const ts = req.body.updated_at && req.body.updated_at > 0 ? req.body.updated_at : Date.now();
+      const session = repos.sessions.setDraftPrompt(req.params.id, req.body.draft_prompt, ts)!;
+      return { draft_prompt: session.draft_prompt, draft_updated_at: session.draft_updated_at };
+    },
+  );
+
+  // Persiste (autosave) um trabalho pendente editado em modal (decomposição, compactação ou cérebro de NPC).
+  app.put<{
+    Params: { id: string; kind: 'decompose' | 'compaction' | 'npc_brain' };
+    Body: { payload: Record<string, unknown> };
+  }>(
+    '/api/sessions/:id/pending-work/:kind',
+    {
+      schema: {
+        params: {
+          type: 'object',
+          required: ['id', 'kind'],
+          properties: {
+            id: { type: 'string', minLength: 1 },
+            kind: { type: 'string', enum: ['decompose', 'compaction', 'npc_brain'] },
+          },
+        },
+        body: {
+          type: 'object',
+          required: ['payload'],
+          additionalProperties: false,
+          properties: {
+            payload: { type: 'object' },
+          },
+        },
+      },
+    },
+    async (req) => {
+      const session = requireSession(req.params.id);
+      const entry = repos.pendingWork.upsert(
+        session.id,
+        req.params.kind,
+        req.body.payload as never,
+      );
+      return { entry };
+    },
+  );
+
+  // Descarta explicitamente um trabalho pendente persistido em SQLite (e limpa job retido correspondente).
+  app.delete<{ Params: { id: string; kind: 'composed' | 'decompose' | 'compaction' | 'npc_brain' } }>(
+    '/api/sessions/:id/pending-work/:kind',
+    {
+      schema: {
+        params: {
+          type: 'object',
+          required: ['id', 'kind'],
+          properties: {
+            id: { type: 'string', minLength: 1 },
+            kind: { type: 'string', enum: ['composed', 'decompose', 'compaction', 'npc_brain'] },
+          },
+        },
+      },
+    },
+    async (req) => {
+      const session = requireSession(req.params.id);
+      if (req.params.kind === 'composed' && ctx.turns.jobs.isRunning(session.id)) {
+        throw new HttpError(409, 'Aguarde ou cancele a geração em andamento antes de descartar.');
+      }
+      const deleted = repos.pendingWork.delete(session.id, req.params.kind);
+      ctx.turns.jobs.dismiss(session.id);
+      return { deleted };
     },
   );
 

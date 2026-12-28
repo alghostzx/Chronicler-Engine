@@ -2,6 +2,7 @@ import { openDatabase, type Db } from './connection.js';
 import { ArchivesRepository } from './repositories/archives.js';
 import { AudioRepository } from './repositories/audio.js';
 import { PagesRepository } from './repositories/pages.js';
+import { PendingWorkRepository } from './repositories/pendingWork.js';
 import { DialoguesRepository } from './repositories/dialogues.js';
 import { SessionsRepository } from './repositories/sessions.js';
 import { SettingsRepository } from './repositories/settings.js';
@@ -16,6 +17,7 @@ export interface Repositories {
   dialogues: DialoguesRepository;
   audio: AudioRepository;
   shareCovers: ShareCoversRepository;
+  pendingWork: PendingWorkRepository;
   /** Executa `fn` numa transação SQLite (rollback automático se lançar exceção). */
   transaction<T>(fn: () => T): T;
 }
@@ -30,6 +32,7 @@ export function createRepositories(db: Db): Repositories {
     dialogues: new DialoguesRepository(db),
     audio: new AudioRepository(db),
     shareCovers: new ShareCoversRepository(db),
+    pendingWork: new PendingWorkRepository(db),
     transaction: <T>(fn: () => T): T => db.transaction(fn)(),
   };
 }

@@ -245,4 +245,22 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    version: 14,
+    description: 'persistência de trabalhos de IA pendentes (session_pending_work) e sessions.draft_updated_at',
+    up(db) {
+      db.exec(`
+        ALTER TABLE sessions ADD COLUMN draft_updated_at INTEGER NOT NULL DEFAULT 0;
+
+        CREATE TABLE IF NOT EXISTS session_pending_work (
+            session_id TEXT NOT NULL,
+            kind TEXT NOT NULL CHECK (kind IN ('composed', 'decompose', 'compaction', 'npc_brain')),
+            payload TEXT NOT NULL,
+            updated_at INTEGER NOT NULL,
+            PRIMARY KEY (session_id, kind),
+            FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE CASCADE
+        );
+      `);
+    },
+  },
 ];

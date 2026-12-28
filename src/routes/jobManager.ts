@@ -11,8 +11,11 @@ export type JobKind =
   | 'dialogue_narrate'
   | 'dialogue_message'
   | 'dialogue_prepare_brains'
+  | 'dialogue_generate_brain'
+  | 'dialogue_edit_brain'
   | 'decompose'
-  | 'compaction_preview';
+  | 'compaction_preview'
+  | 'compaction_refine';
 
 export type JobStatus = 'running' | 'completed' | 'error' | 'cancelled';
 
@@ -31,6 +34,9 @@ export interface JobMeta {
   target_parts?: number;
   guidance?: string;
   covered_page_end_index?: number;
+  npc_name?: string;
+  participant_id?: string;
+  brain_mode?: 'create' | 'edit';
 }
 
 export interface PublicJobSnapshot {

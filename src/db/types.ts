@@ -13,6 +13,8 @@ export interface Session {
   share_enabled: boolean;
   /** Rascunho salvo automaticamente do prompt de uma página nova (vazio quando não há rascunho). */
   draft_prompt: string;
+  /** Timestamp (epoch ms) da última alteração no `draft_prompt` (0 = nunca editado). */
+  draft_updated_at: number;
   created_at: string;
   updated_at: string;
 }
@@ -112,4 +114,76 @@ export interface DialogueMessage {
   /** Nome do personagem que falou (preenchido quando `sender = 'npc'`). */
   speaker_name: string | null;
   created_at: string;
+}
+
+export type PendingWorkKind = 'composed' | 'decompose' | 'compaction' | 'npc_brain';
+
+export interface PendingComposedPayload {
+  mode: 'next' | 'regenerate';
+  target_page_id?: string;
+  player_instruction: string;
+  shared_context: string;
+  parts: { title: string; prompt: string }[];
+  generated_parts: string[];
+  last_trigger?: {
+    activate: boolean;
+    npc_name?: string;
+    npc_names?: string[];
+    player_name?: string;
+    reason?: string;
+  };
+  model?: string;
+  error_message?: string;
+  later_count?: number;
+}
+
+export interface PendingDecomposePayload {
+  player_instruction: string;
+  before_page_id?: string;
+  later_count?: number;
+  target_parts?: number;
+  guidance?: string;
+  shared_context: string;
+  parts: { title: string; prompt: string }[];
+}
+
+export interface PendingCompactionPayload {
+  title?: string;
+  summary_text: string;
+  covered_page_start_index: number;
+  covered_page_end_index: number;
+  pages_to_archive: number;
+  pages_to_keep: number;
+  next_volume_number: number;
+  model: string;
+}
+
+export interface PendingNpcBrainPayload {
+  dialogue_id: string;
+  mode: 'create' | 'edit';
+  participant_id?: string;
+  npc_name: string;
+  hint?: string;
+  generated_brain: string;
+  model?: string;
+}
+
+export interface PendingWorkPayloadMap {
+  composed: PendingComposedPayload;
+  decompose: PendingDecomposePayload;
+  compaction: PendingCompactionPayload;
+  npc_brain: PendingNpcBrainPayload;
+}
+
+export interface PendingWorkEntry<K extends PendingWorkKind = PendingWorkKind> {
+  kind: K;
+  payload: PendingWorkPayloadMap[K];
+  updated_at: number;
+}
+
+export interface PendingWorkMap {
+  composed?: PendingWorkEntry<'composed'>;
+  decompose?: PendingWorkEntry<'decompose'>;
+  compaction?: PendingWorkEntry<'compaction'>;
+  npc_brain?: PendingWorkEntry<'npc_brain'>;
 }
