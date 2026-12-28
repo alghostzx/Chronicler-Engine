@@ -12,7 +12,7 @@ export interface DecomposeResult {
   parts: DecomposedPart[];
 }
 
-export const DECOMPOSE_MAX_RECENT_PAGES = 5;
+export const DECOMPOSE_RECENT_CHAR_BUDGET = 20_000;
 export const DECOMPOSE_MIN_PARTS = 2;
 export const DECOMPOSE_MAX_PARTS = 10;
 
@@ -71,8 +71,47 @@ export function buildDecomposeResponseSchema(targetParts?: number): Record<strin
 export const DECOMPOSE_RESPONSE_SCHEMA = buildDecomposeResponseSchema();
 
 /**
+ * Seleciona páginas recentes (da mais recente para a mais antiga) até o teto de `maxChars`,
+ * sem nunca cortar uma página ao meio:
+ * - Se a página inteira cabe no orçamento restante (`len <= remaining`), entra.
+ * - Se estouraria o teto, entra inteira apenas se mais de 50% dela coubesse no restante
+ *   (`remaining > len / 2`); caso contrário, fica de fora. Em ambos os casos o loop para.
+ * Retorna as páginas selecionadas em ordem cronológica (`order_index` crescente).
+ */
+export function selectRecentPagesForDecompose<T extends Pick<Page, 'generated_text' | 'order_index'>>(
+  recentPages: T[],
+  maxChars = DECOMPOSE_RECENT_CHAR_BUDGET,
+): T[] {
+  if (maxChars <= 0 || recentPages.length === 0) return [];
+  const ordered = [...recentPages].sort((a, b) => a.order_index - b.order_index);
+  const picked: T[] = [];
+  let used = 0;
+
+  for (let i = ordered.length - 1; i >= 0; i--) {
+    const page = ordered[i]!;
+    const text = page.generated_text.trim();
+    if (!text) continue;
+    const len = text.length;
+    const remaining = maxChars - used;
+    if (remaining <= 0) break;
+
+    if (len <= remaining) {
+      picked.push(page);
+      used += len;
+    } else {
+      if (remaining > len / 2) {
+        picked.push(page);
+      }
+      break;
+    }
+  }
+
+  return picked.reverse();
+}
+
+/**
  * Monta a chamada leve (`disableCache: true`) para o Planejador decompor um esboço longo em
- * `shared_context` + `parts` ordenadas, usando apenas as até 5 últimas páginas como prosa contínua.
+ * `shared_context` + `parts` ordenadas, usando páginas recentes inteiras até o teto de 20.000 chars.
  */
 export function buildDecomposeRequest(input: {
   model: string;
@@ -81,10 +120,8 @@ export function buildDecomposeRequest(input: {
   guidance?: string;
   targetParts?: number;
 }): GenerateRequest {
-  const ordered = [...input.recentPages]
-    .sort((a, b) => a.order_index - b.order_index)
-    .slice(-DECOMPOSE_MAX_RECENT_PAGES);
-  const recentCorpus = buildCorpus(ordered);
+  const selected = selectRecentPagesForDecompose(input.recentPages);
+  const recentCorpus = buildCorpus(selected);
   const sections: string[] = [];
   if (recentCorpus) {
     sections.push(`# TRECHO RECENTE DA HISTÓRIA (apenas referência de continuidade)\n${recentCorpus}`);

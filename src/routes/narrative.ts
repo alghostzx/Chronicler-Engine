@@ -43,7 +43,13 @@ export function registerNarrativeRoutes(app: FastifyInstance, ctx: AppContext): 
   // --- Decomposição de prompt longo em sub-prompts (Planejador) --------------------------------
   app.post<{
     Params: { id: string };
-    Body: { player_instruction: string; guidance?: string; before_page_id?: string; target_parts?: number };
+    Body: {
+      player_instruction: string;
+      guidance?: string;
+      before_page_id?: string;
+      target_parts?: number;
+      include_recent_context?: boolean;
+    };
   }>(
     '/api/sessions/:id/narrative/decompose',
     {
@@ -58,6 +64,7 @@ export function registerNarrativeRoutes(app: FastifyInstance, ctx: AppContext): 
             guidance: { type: 'string', maxLength: 4000 },
             before_page_id: { type: 'string', minLength: 1 },
             target_parts: { type: 'integer', minimum: 2, maximum: 10 },
+            include_recent_context: { type: 'boolean' },
           },
         },
       },
@@ -68,13 +75,16 @@ export function registerNarrativeRoutes(app: FastifyInstance, ctx: AppContext): 
       if (instruction.length === 0) {
         throw new HttpError(400, 'Informe o esboço do jogador para decompor.');
       }
-      let recentPages = repos.pages.listActive(session.id);
+      const includeRecentContext = req.body.include_recent_context !== false;
+      let recentPages = includeRecentContext ? repos.pages.listActive(session.id) : [];
       if (req.body.before_page_id) {
         const target = requirePage(repos, req.body.before_page_id);
         if (target.session_id !== session.id) {
           throw new HttpError(404, 'Página não encontrada nesta sessão.');
         }
-        recentPages = recentPages.filter((p) => p.order_index < target.order_index);
+        if (includeRecentContext) {
+          recentPages = recentPages.filter((p) => p.order_index < target.order_index);
+        }
       }
 
       const gateway = ctx.gatewayProvider();

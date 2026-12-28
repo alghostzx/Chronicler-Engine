@@ -4,28 +4,59 @@ import { buildComposedNarratorRequest } from '../src/ai/contextBuilder.js';
 import {
   buildComposedPartInstruction,
   buildDecomposeRequest,
+  DECOMPOSE_RECENT_CHAR_BUDGET,
   parseDecomposeResponse,
+  selectRecentPagesForDecompose,
 } from '../src/ai/promptDecomposer.js';
 import { makeApp, mockGateway, narratorJson, parseSse, withKey, type TestApp } from './helpers.js';
 
 describe('promptDecomposer (unit)', () => {
-  it('envia até 5 páginas recentes como prosa contínua (sem números de página) e disableCache: true', () => {
-    const pages = Array.from({ length: 7 }, (_, i) => ({
-      order_index: i + 1,
-      generated_text: `Texto da cena ${i + 1}.`,
-    }));
+  it('envia páginas recentes inteiras respeitando teto de 20.000 chars (regra >50%), sem números de página e disableCache: true', () => {
+    // Cenário A: x-1=5000, x-2=3000, x-3=15000, x-4=3000 -> x-3 teria 12000/15000 (80% > 50%), então entra inteira; x-4 fica de fora
+    const scenarioA = [
+      { order_index: 1, generated_text: 'A'.repeat(3000) }, // x-4
+      { order_index: 2, generated_text: 'B'.repeat(15000) }, // x-3
+      { order_index: 3, generated_text: 'C'.repeat(3000) }, // x-2
+      { order_index: 4, generated_text: 'D'.repeat(5000) }, // x-1
+    ];
+    const pickedA = selectRecentPagesForDecompose(scenarioA, DECOMPOSE_RECENT_CHAR_BUDGET);
+    expect(pickedA.map((p) => p.order_index)).toEqual([2, 3, 4]);
+
+    // Cenário B: x-1=18000, x-2=5000, x-3=2000 -> x-2 teria 2000/5000 (40% <= 50%), então fica de fora; entra só x-1
+    const scenarioB = [
+      { order_index: 1, generated_text: 'X'.repeat(2000) }, // x-3
+      { order_index: 2, generated_text: 'Y'.repeat(5000) }, // x-2
+      { order_index: 3, generated_text: 'Z'.repeat(18000) }, // x-1
+    ];
+    const pickedB = selectRecentPagesForDecompose(scenarioB, DECOMPOSE_RECENT_CHAR_BUDGET);
+    expect(pickedB.map((p) => p.order_index)).toEqual([3]);
+
+    // Fronteira exata de 50%: x-1=15000, x-2=10000 -> restante 5000 = exatamente 50% (não é >50%), fica de fora
+    const exactHalf = [
+      { order_index: 1, generated_text: 'M'.repeat(10000) },
+      { order_index: 2, generated_text: 'N'.repeat(15000) },
+    ];
+    expect(selectRecentPagesForDecompose(exactHalf, DECOMPOSE_RECENT_CHAR_BUDGET).map((p) => p.order_index)).toEqual([2]);
+
+    // Página x-1 composta de 28.000 chars: restante 20000/28000 (71% > 50%) -> entra inteira e para
+    const largeFirst = [
+      { order_index: 1, generated_text: 'P'.repeat(2000) },
+      { order_index: 2, generated_text: 'Q'.repeat(28000) },
+    ];
+    expect(selectRecentPagesForDecompose(largeFirst, DECOMPOSE_RECENT_CHAR_BUDGET).map((p) => p.order_index)).toEqual([2]);
+
     const req = buildDecomposeRequest({
       model: 'gemini-4-hydrogen',
-      recentPages: pages,
+      recentPages: scenarioA,
       playerInstruction: 'Narre cinco dias na torre.',
       guidance: 'Junte os dias 1 e 2.',
     });
     expect(req.disableCache).toBe(true);
     expect(req.responseJsonSchema).toBeDefined();
-    expect(req.userText).not.toContain('Texto da cena 1.');
-    expect(req.userText).not.toContain('Texto da cena 2.');
-    expect(req.userText).toContain('Texto da cena 3.');
-    expect(req.userText).toContain('Texto da cena 7.');
+    expect(req.userText).not.toContain('A'.repeat(100));
+    expect(req.userText).toContain('B'.repeat(15000));
+    expect(req.userText).toContain('C'.repeat(3000));
+    expect(req.userText).toContain('D'.repeat(5000));
     expect(req.userText).not.toMatch(/Página \d+/);
     expect(req.userText).toContain('Junte os dias 1 e 2.');
     expect(req.userText).not.toContain('# QUANTIDADE DE PARTES');
@@ -225,6 +256,33 @@ describe('Decompositor de Prompt e Página Composta (rotas)', () => {
     expect(t.gateway.requests[0]!.disableCache).toBe(true);
     expect(t.gateway.requests[0]!.userText).toContain('Os três chegaram ao hotel do 60º andar.');
     expect(t.gateway.requests[0]!.userText).toContain('EXATAMENTE 3 partes.');
+  });
+
+  it('POST /api/sessions/:id/narrative/decompose com include_recent_context: false (re-fatiar) omite contexto recente', async () => {
+    t.gateway.queue(
+      JSON.stringify({
+        shared_context: 'Vitórias em 1 golpe.',
+        parts: [
+          { title: 'Dia 1 e 2', prompt: 'Lutas iniciais.' },
+          { title: 'Dia 3', prompt: 'Luta final.' },
+        ],
+      }),
+    );
+    const res = await t.app.inject({
+      method: 'POST',
+      url: `/api/sessions/${sessionId}/narrative/decompose`,
+      payload: {
+        player_instruction: 'Narre três dias de lutas.',
+        guidance: 'Junte os dias 1 e 2.',
+        include_recent_context: false,
+      },
+    });
+    expect(res.statusCode).toBe(200);
+    const sent = t.gateway.requests[0]!.userText;
+    expect(sent).not.toContain('# TRECHO RECENTE DA HISTÓRIA');
+    expect(sent).not.toContain('Os três chegaram ao hotel do 60º andar.');
+    expect(sent).toContain('Narre três dias de lutas.');
+    expect(sent).toContain('Junte os dias 1 e 2.');
   });
 
   it('POST /api/sessions/:id/narrative/next em modo composto grava 1 página concatenada com prompt original e cache ativo no lote', async () => {

@@ -370,7 +370,7 @@ export function openDecomposeModal(opts: DecomposeModalOptions): void {
         class: 'btn whitespace-nowrap text-xs',
         type: 'button',
         disabled: busy,
-        onClick: () => void runDecompose(guidanceText.trim() || undefined),
+        onClick: () => void runDecompose(guidanceText.trim() || undefined, { includeRecentContext: false }),
       },
       icon('refresh', 14),
       'Re-fatiar',
@@ -447,9 +447,10 @@ export function openDecomposeModal(opts: DecomposeModalOptions): void {
     parts = plan.parts.map((p) => ({ key: nextKey++, title: p.title, prompt: p.prompt }));
   }
 
-  async function runDecompose(guidance?: string): Promise<void> {
+  async function runDecompose(guidance?: string, options?: { includeRecentContext?: boolean }): Promise<void> {
     if (busy) return;
     busy = true;
+    const includeRecentContext = options?.includeRecentContext ?? true;
     const targetParts = targetPartsValue ? Number(targetPartsValue) : undefined;
     renderLoading(
       parts.length >= 2
@@ -462,6 +463,7 @@ export function openDecomposeModal(opts: DecomposeModalOptions): void {
         ...(guidance ? { guidance } : {}),
         ...(beforePageId ? { before_page_id: beforePageId } : {}),
         ...(targetParts !== undefined ? { target_parts: targetParts } : {}),
+        ...(!includeRecentContext ? { include_recent_context: false } : {}),
       });
       if (closed) return;
       applyPlan(res);
