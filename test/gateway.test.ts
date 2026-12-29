@@ -1,4 +1,4 @@
-import { RequestCacheControlMode } from '@google/genai';
+import { RequestCacheControlMode, ThinkingLevel } from '@google/genai';
 import { describe, expect, it, vi } from 'vitest';
 import { GeminiGatewayImpl, GenerationError } from '../src/ai/gateway.js';
 
@@ -34,8 +34,11 @@ describe('GeminiGatewayImpl', () => {
       out1.push(c);
     }
     expect(out1.join('')).toBe('ok');
-    expect((calls[0] as { config: { cacheControl?: unknown } }).config.cacheControl).toEqual({
+    expect((calls[0] as { config: { cacheControl?: unknown; thinkingConfig?: unknown } }).config.cacheControl).toEqual({
       mode: RequestCacheControlMode.OFF,
+    });
+    expect((calls[0] as { config: { thinkingConfig?: unknown } }).config.thinkingConfig).toEqual({
+      thinkingLevel: ThinkingLevel.MINIMAL,
     });
 
     const out2: string[] = [];
@@ -44,6 +47,7 @@ describe('GeminiGatewayImpl', () => {
       systemInstruction: 'Regras.',
       userText: 'Prompt 2',
       disableCache: false,
+      thinkingLevel: 'low',
       responseJsonSchema: { type: 'object' },
     })) {
       out2.push(c);
@@ -51,6 +55,7 @@ describe('GeminiGatewayImpl', () => {
     expect(out2.join('')).toBe('ok');
     const cfg2 = (calls[1] as { config: Record<string, unknown> }).config;
     expect(cfg2.cacheControl).toBeUndefined();
+    expect(cfg2.thinkingConfig).toEqual({ thinkingLevel: ThinkingLevel.LOW });
     expect(cfg2.responseMimeType).toBe('application/json');
     expect(cfg2.responseJsonSchema).toEqual({ type: 'object' });
   });

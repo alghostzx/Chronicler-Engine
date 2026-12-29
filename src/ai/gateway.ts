@@ -1,10 +1,20 @@
-import { GoogleGenAI, RequestCacheControlMode } from '@google/genai';
+import { GoogleGenAI, RequestCacheControlMode, ThinkingLevel } from '@google/genai';
 import type { SettingsRepository } from '../db/repositories/settings.js';
 
 export const API_KEY_SETTING = 'gemini_api_key';
 
+/** Níveis de raciocínio (thinking) suportados pela família Gemini 4 no Chronicler Engine. */
+export type NarratorThinkingLevel = 'minimal' | 'low' | 'medium' | 'high';
+
+const SDK_THINKING_LEVEL: Record<NarratorThinkingLevel, ThinkingLevel> = {
+  minimal: ThinkingLevel.MINIMAL,
+  low: ThinkingLevel.LOW,
+  medium: ThinkingLevel.MEDIUM,
+  high: ThinkingLevel.HIGH,
+};
+
 export interface ModelInfo {
-  /** Identificador sem o prefixo `models/` (ex.: `gemini-2.5-flash`). */
+  /** Identificador sem o prefixo `models/` (ex.: `gemini-4-helium`). */
   id: string;
   displayName: string;
   description?: string;
@@ -34,6 +44,11 @@ export interface GenerateRequest {
    * gravações pagas de prompt cache (1.25x nos modelos Gemini 4) em chamadas single-turn.
    */
   disableCache?: boolean;
+  /**
+   * Nível de raciocínio (Gemini 4 `thinkingConfig.thinkingLevel`).
+   * Omitido → `'minimal'` (economia máxima para tarefas auxiliares).
+   */
+  thinkingLevel?: NarratorThinkingLevel;
 }
 
 /** Falha na geração (bloqueio de segurança, limite de tokens de saída, erro da API...). */
@@ -170,6 +185,7 @@ export class GeminiGatewayImpl implements GeminiGateway {
             ? { responseMimeType: 'application/json', responseJsonSchema: req.responseJsonSchema }
             : {}),
           ...(req.disableCache ? { cacheControl: { mode: RequestCacheControlMode.OFF } } : {}),
+          thinkingConfig: { thinkingLevel: SDK_THINKING_LEVEL[req.thinkingLevel ?? 'minimal'] },
         },
       });
 

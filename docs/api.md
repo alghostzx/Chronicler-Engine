@@ -12,13 +12,14 @@ Eventos SSE e o ciclo de geração: [Arquitetura](arquitetura.md#ciclo-de-uma-ge
 | Rota | Descrição |
 | --- | --- |
 | `GET /api/health` | `{ status: "ok" }` (usado pelo `HEALTHCHECK`) |
-| `GET /api/settings` | `{ api_key_configured, default_model, default_system_rules, narrator_cache, hp_alert_percent }` (o texto padrão das regras serve ao *Restaurar padrão*; `narrator_cache` controla o prompt caching do Narrador no Gemini 4; `hp_alert_percent` define o limite do alerta persistente de HP na Doca) |
+| `GET /api/settings` | `{ api_key_configured, default_model, default_system_rules, narrator_cache, narrator_thinking_level, hp_alert_percent }` (o texto padrão das regras serve ao *Restaurar padrão*; `narrator_cache` controla o prompt caching do Narrador no Gemini 4; `narrator_thinking_level` define o nível de raciocínio do Narrador `minimal`/`low`/`medium`/`high`, padrão `low`; `hp_alert_percent` define o limite do alerta persistente de HP na Doca) |
 | `POST /api/settings/key` | `{ api_key }`: **valida** chamando `models.list` antes de gravar; chave inválida → `400` e nada é salvo. A chave nunca é devolvida |
 | `DELETE /api/settings/key` | Remove a chave |
 | `PUT /api/settings/model` | `{ default_model }`: modelo padrão global |
 | `PUT /api/settings/narrator-cache` | `{ narrator_cache }`: ativa ou desativa o prompt caching nas chamadas do Narrador (`narrative/next` e `regenerate`); desligado por padrão para evitar taxa de escrita de `1.25x` no Gemini 4 quando o intervalo entre páginas passa de 5 min |
+| `PUT /api/settings/thinking-level` | `{ narrator_thinking_level }` (`minimal` \| `low` \| `medium` \| `high`, padrão `low`): define o `thinkingLevel` do Gemini 4 para a narração principal (`narrative/next`, `regenerate`, `composed`, `conclude`, `narrate-dialogue`); tarefas auxiliares (compactação, decomposição, falas de diálogo e cérebros de NPC) usam sempre `minimal` |
 | `PUT /api/settings/hp-alert` | `{ hp_alert_percent }` (inteiro `0–80`, padrão `20`; `0` desativa): define o percentual de HP restante a partir do qual o alerta persistente com atalho para compactar aparece na Doca |
-| `GET /api/models` | `{ models, default_model, effective_default_model, available }`. Lista de `models.list` com suporte a `generateContent`, filtrada para **texto** (sem imagem, TTS, música, transcrição, agentes e multimodais de saída) e em cache por 10 min (`?refresh=true` força). `effective_default_model` aplica o *fallback* (primeiro Flash listado) |
+| `GET /api/models` | `{ models, default_model, effective_default_model, available }`. Lista de `models.list` com suporte a `generateContent`, filtrada exclusivamente para **texto da família Gemini 4** (sem legados <4, imagem, TTS, música, transcrição, agentes e multimodais de saída) e em cache por 10 min (`?refresh=true` força). `effective_default_model` aplica o *fallback* (Helium → Hydrogen → primeiro Gemini 4) |
 
 ## Sessões
 

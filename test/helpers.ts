@@ -9,11 +9,12 @@ import { buildApp, type BuildAppOptions } from '../src/server.js';
 export const FAKE_KEY = 'chave-de-teste-1234567890';
 
 export const SAMPLE_MODELS: ModelInfo[] = [
-  { id: 'gemini-2.5-pro', displayName: 'Gemini 2.5 Pro' },
+  { id: 'gemini-4-carbon', displayName: 'Gemini 4 Carbon' },
+  { id: 'gemini-4-helium', displayName: 'Gemini 4 Helium' },
+  { id: 'gemini-4-hydrogen', displayName: 'Gemini 4 Hydrogen' },
   { id: 'gemini-2.5-flash', displayName: 'Gemini 2.5 Flash' },
-  { id: 'gemini-2.5-flash-lite', displayName: 'Gemini 2.5 Flash Lite' },
-  { id: 'gemini-2.5-flash-image', displayName: 'Gemini 2.5 Flash Image' },
-  { id: 'gemini-2.5-flash-preview-tts', displayName: 'Gemini 2.5 Flash TTS' },
+  { id: 'gemini-4-image', displayName: 'Gemini 4 Image' },
+  { id: 'gemini-3.8-flash-tts', displayName: 'Gemini 3.8 Flash TTS' },
 ];
 
 export interface MockGateway extends GeminiGateway {

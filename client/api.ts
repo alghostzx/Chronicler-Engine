@@ -157,12 +157,16 @@ export interface ModelInfo {
   outputTokenLimit?: number;
 }
 
+export type NarratorThinkingLevel = 'minimal' | 'low' | 'medium' | 'high';
+
 export interface SettingsInfo {
   api_key_configured: boolean;
   default_model: string;
   default_system_rules: string;
   /** Prompt caching no Narrador (Gemini 4): desligado por padrão para evitar +25% quando há > 5 min entre páginas. */
   narrator_cache: boolean;
+  /** Nível de raciocínio (thinkingLevel) do Narrador (Gemini 4): padrão `low`; tarefas auxiliares usam `minimal`. */
+  narrator_thinking_level?: NarratorThinkingLevel;
   /** Percentual de HP restante para exibir alerta persistente na Doca (0 = desligado, padrão 20). */
   hp_alert_percent: number;
 }

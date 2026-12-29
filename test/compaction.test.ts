@@ -157,8 +157,9 @@ describe('compactação (rotas)', () => {
         pages_to_archive: 6,
         pages_to_keep: 2,
         next_volume_number: 1,
-        model: 'gemini-2.5-flash',
+        model: 'gemini-4-helium',
       });
+      expect(t.gateway.requests.at(-1)?.thinkingLevel).toBe('minimal');
 
       // Só o Corpus Passado vai ao Arquivista — sem os recentes e sem meta-instruções.
       const req = t.gateway.requests[0]!;

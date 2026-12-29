@@ -1,4 +1,4 @@
-import { api, type ModelsInfo, type SettingsInfo } from '../api';
+import { api, type ModelsInfo, type NarratorThinkingLevel, type SettingsInfo } from '../api';
 import { formatNumber, h, mount, toast, confirmModal } from '../dom';
 import { applyTitleScreen } from '../theme';
 import { createTtsSettingsCard } from './ttsSettings';
@@ -46,6 +46,7 @@ export async function renderOptions(root: HTMLElement): Promise<void> {
 
   const keyBox = h('div');
   const defaultSelectHost = h('div');
+  const thinkingLevelHost = h('div');
   const cacheToggleHost = h('div');
   const hpAlertHost = h('div');
   let models: ModelsInfo = { models: [], default_model: settings.default_model, effective_default_model: settings.default_model, available: false };
@@ -65,6 +66,7 @@ export async function renderOptions(root: HTMLElement): Promise<void> {
   const rerender = () => {
     renderKey();
     renderDefaultModel();
+    renderThinkingLevel();
     renderNarratorCache();
     renderHpAlert();
   };
@@ -162,6 +164,51 @@ export async function renderOptions(root: HTMLElement): Promise<void> {
         h('button', { class: 'btn shrink-0', type: 'button', title: 'Consultar novamente a API', onClick: async () => { await loadModels(true); renderDefaultModel(); toast('Lista de modelos atualizada.', 'success'); } }, 'Atualizar'),
       ),
       !models.available ? h('p', { class: 'mt-1 text-xs text-hp-warn' }, 'Não foi possível consultar a lista de modelos agora.') : null,
+    );
+  }
+
+  // --- Nível de raciocínio (thinkingLevel) no Narrador (Gemini 4) -----------------------------
+  function renderThinkingLevel() {
+    const current: NarratorThinkingLevel = settings.narrator_thinking_level ?? 'low';
+    const options: { value: NarratorThinkingLevel; label: string }[] = [
+      { value: 'minimal', label: 'Mínimo (minimal) — mais rápido e barato' },
+      { value: 'low', label: 'Baixo (low) — padrão equilibrado' },
+      { value: 'medium', label: 'Médio (medium) — raciocínio moderado' },
+      { value: 'high', label: 'Alto (high) — raciocínio profundo (mais caro)' },
+    ];
+    const select = h(
+      'select',
+      { class: 'input text-sm', 'aria-label': 'Nível de raciocínio do Narrador (Gemini 4)' },
+      ...options.map((o) => h('option', { value: o.value, selected: o.value === current }, o.label)),
+    );
+    select.value = current;
+    select.addEventListener('change', async () => {
+      const next = select.value as NarratorThinkingLevel;
+      select.disabled = true;
+      try {
+        const res = await api<{ narrator_thinking_level: NarratorThinkingLevel }>(
+          'PUT',
+          '/api/settings/thinking-level',
+          { narrator_thinking_level: next },
+        );
+        settings = { ...settings, narrator_thinking_level: res.narrator_thinking_level };
+        toast(`Nível de raciocínio do Narrador ajustado para “${res.narrator_thinking_level}”.`, 'success');
+      } catch (err) {
+        select.value = settings.narrator_thinking_level ?? 'low';
+        toast((err as Error).message, 'error');
+      } finally {
+        select.disabled = false;
+      }
+    });
+    mount(
+      thinkingLevelHost,
+      h('label', { class: 'label' }, 'Nível de raciocínio do Narrador (Gemini 4)'),
+      select,
+      h(
+        'p',
+        { class: 'mt-1 text-xs text-muted' },
+        'Controla os tokens de pensamento ocultos (cobrados como output) na narração principal. Tarefas auxiliares (compactação, decomposição, falas de diálogo e cérebros de NPC) usam sempre “minimal”.',
+      ),
     );
   }
 
@@ -285,6 +332,7 @@ export async function renderOptions(root: HTMLElement): Promise<void> {
           h('h2', { class: 'font-display text-lg text-strong' }, 'Conexão com o Gemini'),
           keyBox,
           defaultSelectHost,
+          thinkingLevelHost,
           cacheToggleHost,
           hpAlertHost,
         ),

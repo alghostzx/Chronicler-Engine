@@ -88,6 +88,7 @@ export function registerCompactionRoutes(app: FastifyInstance, ctx: AppContext):
             userText,
             signal: handle.signal,
             idleTimeoutMs: COMPACTION_IDLE_TIMEOUT_MS,
+            thinkingLevel: 'minimal',
           })) {
             summary += fragment;
           }
@@ -177,6 +178,7 @@ export function registerCompactionRoutes(app: FastifyInstance, ctx: AppContext):
             userText,
             signal: handle.signal,
             idleTimeoutMs: COMPACTION_IDLE_TIMEOUT_MS,
+            thinkingLevel: 'minimal',
           })) {
             summary += fragment;
           }

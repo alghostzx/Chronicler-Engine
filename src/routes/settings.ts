@@ -1,15 +1,26 @@
 import type { FastifyInstance } from 'fastify';
-import { API_KEY_SETTING } from '../ai/gateway.js';
+import { API_KEY_SETTING, type NarratorThinkingLevel } from '../ai/gateway.js';
 import { DEFAULT_MODEL_SETTING, pickEffectiveModel } from '../ai/models.js';
 import { HttpError, type AppContext } from '../context.js';
 import { DEFAULT_SYSTEM_RULES } from '../prompts/narrator.js';
 
 export const NARRATOR_CACHE_SETTING = 'narrator_cache';
+export const NARRATOR_THINKING_LEVEL_SETTING = 'narrator_thinking_level';
+export const DEFAULT_NARRATOR_THINKING_LEVEL: NarratorThinkingLevel = 'low';
+export const NARRATOR_THINKING_LEVELS: readonly NarratorThinkingLevel[] = ['minimal', 'low', 'medium', 'high'];
 export const HP_ALERT_PERCENT_SETTING = 'hp_alert_percent';
 export const DEFAULT_HP_ALERT_PERCENT = 20;
 
 export function isNarratorCacheEnabled(getSetting: (key: string) => string | undefined): boolean {
   return getSetting(NARRATOR_CACHE_SETTING) === '1';
+}
+
+export function getNarratorThinkingLevel(getSetting: (key: string) => string | undefined): NarratorThinkingLevel {
+  const raw = getSetting(NARRATOR_THINKING_LEVEL_SETTING);
+  if (raw && (NARRATOR_THINKING_LEVELS as readonly string[]).includes(raw)) {
+    return raw as NarratorThinkingLevel;
+  }
+  return DEFAULT_NARRATOR_THINKING_LEVEL;
 }
 
 export function getHpAlertPercent(getSetting: (key: string) => string | undefined): number {
@@ -28,6 +39,7 @@ export function registerSettingsRoutes(app: FastifyInstance, ctx: AppContext): v
     default_model: models.configuredDefault(),
     default_system_rules: DEFAULT_SYSTEM_RULES,
     narrator_cache: isNarratorCacheEnabled((k) => repos.settings.get(k)),
+    narrator_thinking_level: getNarratorThinkingLevel((k) => repos.settings.get(k)),
     hp_alert_percent: getHpAlertPercent((k) => repos.settings.get(k)),
   }));
 
@@ -97,6 +109,26 @@ export function registerSettingsRoutes(app: FastifyInstance, ctx: AppContext): v
     async (req) => {
       repos.settings.set(NARRATOR_CACHE_SETTING, req.body.narrator_cache ? '1' : '0');
       return { narrator_cache: req.body.narrator_cache };
+    },
+  );
+
+  app.put<{ Body: { narrator_thinking_level: NarratorThinkingLevel } }>(
+    '/api/settings/thinking-level',
+    {
+      schema: {
+        body: {
+          type: 'object',
+          required: ['narrator_thinking_level'],
+          additionalProperties: false,
+          properties: {
+            narrator_thinking_level: { type: 'string', enum: NARRATOR_THINKING_LEVELS },
+          },
+        },
+      },
+    },
+    async (req) => {
+      repos.settings.set(NARRATOR_THINKING_LEVEL_SETTING, req.body.narrator_thinking_level);
+      return { narrator_thinking_level: req.body.narrator_thinking_level };
     },
   );
 

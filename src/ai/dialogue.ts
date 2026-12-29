@@ -131,6 +131,7 @@ export function buildNpcRequest(input: {
       history: toChatHistory(input.messages),
       userText: input.playerMessage,
       responseJsonSchema: NPC_RESPONSE_SCHEMA,
+      thinkingLevel: 'minimal',
     };
   }
 
@@ -181,6 +182,7 @@ export function buildNpcRequest(input: {
     history: rawTurns,
     userText,
     responseJsonSchema: NPC_RESPONSE_SCHEMA,
+    thinkingLevel: 'minimal',
   };
 }
 
@@ -257,6 +259,7 @@ export function buildNpcBrainRequest(input: {
       }.\n${hintBlock}\n${BRAIN_PILLARS_INSTRUCTION}`,
     responseJsonSchema: NPC_BRAIN_SCHEMA,
     disableCache: input.disableCache,
+    thinkingLevel: 'minimal',
   };
 }
 
@@ -298,6 +301,7 @@ export function buildNpcBrainEditRequest(input: {
       hintBlock,
     responseJsonSchema: NPC_BRAIN_EDIT_SCHEMA,
     disableCache: true,
+    thinkingLevel: 'minimal',
   };
 }
 
