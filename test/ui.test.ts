@@ -1287,6 +1287,42 @@ describe('UI — sessão', () => {
     expect(gateway.requests).toHaveLength(0);
   });
 
+  it('Modo Diálogo manual: botão alterna no espaço de Decompor quando a caixa está vazia (com >= 1 página) e abre o cartão de preparação', async () => {
+    await boot({
+      withKey: true,
+      seed: (repos) => {
+        const s = repos.sessions.create({ title: 'Diálogo Manual', system_rules: 'r', world_context: 'w' });
+        repos.pages.append(s.id, { player_instruction: 'i1', generated_text: 'Alric caminha pela praça.' });
+        return `#/s/${s.id}`;
+      },
+    });
+    const ta = (await waitFor(
+      () => document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Instrução para o Narrador"]'),
+      'textarea da doca',
+    ))!;
+
+    // Caixa vazia + >= 1 página -> botão vira "Iniciar Modo Diálogo"
+    const startDlgBtn = document.querySelector<HTMLButtonElement>('button[data-start-dialogue="true"]')!;
+    expect(startDlgBtn).not.toBeNull();
+    expect(startDlgBtn.getAttribute('aria-label')).toBe('Iniciar Modo Diálogo');
+
+    // Digitar texto -> alterna para "Decompor prompt em partes"
+    type(ta, 'Comecei a digitar');
+    expect(document.querySelector('button[data-start-dialogue="true"]')).toBeNull();
+    expect(document.querySelector('button[aria-label="Decompor prompt em partes"]')).not.toBeNull();
+
+    // Limpar texto -> volta para "Iniciar Modo Diálogo"
+    type(ta, '');
+    const startAgain = document.querySelector<HTMLButtonElement>('button[data-start-dialogue="true"]')!;
+    expect(startAgain).not.toBeNull();
+
+    // Clicar abre direto o cartão de preparação no Tome com campo do protagonista e do personagem
+    click(startAgain);
+    await waitFor(() => document.querySelector('[data-dialogue-setup="true"]'), 'cartão de preparação do diálogo');
+    expect(document.querySelector('input[aria-label="Nome do protagonista"]')).not.toBeNull();
+    expect(document.querySelector('input[aria-label="Nome do personagem 1"]')).not.toBeNull();
+  });
+
   it('índice exibe estatística de palavras, indicador de diálogo em linha dedicada, áudio (conforme tts_enabled) e permalink', async () => {
     await boot({
       withKey: true,

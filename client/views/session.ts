@@ -581,9 +581,33 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
         parts.length > 0
           ? parts.map((p) => ({ npc_name: p.npc_name, hint: '' }))
           : [{ npc_name: dlg.dialogue.npc_name, hint: '' }];
-      brainSetupDraft = { dialogueId: dlg.dialogue.id, items, generating: false };
+      brainSetupDraft = {
+        dialogueId: dlg.dialogue.id,
+        playerName: dlg.dialogue.player_name ?? '',
+        items,
+        generating: false,
+      };
     }
     return brainSetupDraft;
+  }
+
+  async function startManualDialogue(): Promise<void> {
+    if (busy || dlg || detail.pages.length === 0) return;
+    try {
+      const res = await api<{ dialogue: Dialogue; messages: DialogueMessage[] }>(
+        'POST',
+        `/api/sessions/${sessionId}/dialogue/start`,
+        {},
+      );
+      if (disposed) return;
+      dlg = { dialogue: res.dialogue, messages: res.messages, wantsEnd: false, waiting: false };
+      detail = { ...detail, active_dialogue: res.dialogue };
+      brainSetupDraft = null;
+      renderTome(true);
+      renderDock();
+    } catch (err) {
+      toast((err as Error).message, 'error');
+    }
   }
 
   async function prepareDialogueBrains(): Promise<void> {
@@ -606,6 +630,7 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
         'POST',
         `/api/dialogue/${dlg.dialogue.id}/prepare-brains`,
         {
+          player_name: draft.playerName.trim(),
           participants: validItems.map((it) => ({
             npc_name: it.npc_name,
             ...(it.hint ? { hint: it.hint } : {}),
@@ -927,12 +952,14 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
       hpAlertPercent: hpAlertPercent(),
       tokens,
       draftWidget,
+      hasPages: detail.pages.length > 0,
       onInput: (val) => {
         if (dlg) dialogueInput = val;
         else draftSync.onChange(val);
       },
       onSubmit: () => void submit(),
       onDecompose: () => openDecomposeFromDock(),
+      onStartDialogue: () => void startManualDialogue(),
       onConcludeDialogue: () => void concludeDialogue(),
       onCancelDialogue: () => void cancelDialogue(),
       onPassTurn: () => void passDialogueTurn(),

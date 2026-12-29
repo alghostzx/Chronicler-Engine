@@ -37,6 +37,7 @@ export interface Ghost {
 
 export interface BrainSetupDraft {
   dialogueId: string;
+  playerName: string;
   items: { npc_name: string; hint: string }[];
   generating: boolean;
 }

@@ -923,4 +923,54 @@ describe('diálogo multi-NPC e edição do cérebro', () => {
     });
     expect(bad.statusCode).toBe(400);
   });
+
+  it('POST /api/sessions/:id/dialogue/start exige >= 1 página, reaproveita último player_name e permite atualizar em prepare-brains', async () => {
+    const emptySession = t.repos.sessions.create({
+      title: 'Crônica Vazia',
+      system_rules: 'Regras.',
+      world_context: 'Mundo.',
+    });
+    // 0 páginas -> 409
+    const denied = await t.app.inject({
+      method: 'POST',
+      url: `/api/sessions/${emptySession.id}/dialogue/start`,
+      payload: {},
+    });
+    expect(denied.statusCode).toBe(409);
+
+    // Adiciona 1 página e um diálogo anterior já concluído com player_name = 'Alric'
+    const p1 = t.repos.pages.append(emptySession.id, {
+      player_instruction: 'Abertura',
+      generated_text: 'Alric entrou no salão.',
+    });
+    const prev = t.repos.dialogues.create(emptySession.id, 'Elena', 'Persona.', { playerName: 'Alric' });
+    t.repos.dialogues.conclude(prev.id, p1.id);
+
+    // Inicia diálogo manual -> reaproveita 'Alric'
+    const started = await t.app.inject({
+      method: 'POST',
+      url: `/api/sessions/${emptySession.id}/dialogue/start`,
+      payload: {},
+    });
+    expect(started.statusCode).toBe(201);
+    const body = started.json();
+    expect(body.dialogue.player_name).toBe('Alric');
+    expect(body.dialogue.participants).toHaveLength(1);
+    expect(body.dialogue.participants[0].dynamic_system_prompt).toBe('');
+
+    // Prepara cérebros alterando player_name para 'Alric Dakeen'
+    t.gateway.queue(brainJson('Cérebro do Guarda'));
+    const prep = await t.app.inject({
+      method: 'POST',
+      url: `/api/dialogue/${body.dialogue.id}/prepare-brains`,
+      payload: {
+        player_name: 'Alric Dakeen',
+        participants: [{ npc_name: 'Guarda', hint: 'Suspeita de invasores.' }],
+      },
+    });
+    expect(prep.statusCode).toBe(200);
+    expect(prep.json().dialogue.player_name).toBe('Alric Dakeen');
+    expect(prep.json().dialogue.npc_name).toBe('Guarda');
+    expect(t.gateway.requests.at(-1)!.userText).toContain('Alric Dakeen');
+  });
 });

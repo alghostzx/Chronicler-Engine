@@ -256,10 +256,18 @@ export async function prepareDialogueBrains(
   dialogue: DialogueSession,
   session: Session,
   requestedParticipants?: { npc_name: string; hint?: string }[],
+  requestedPlayerName?: string,
 ) {
   const { repos, turns } = ctx;
   if (turns.isBusy(session.id)) {
     throw new HttpError(409, 'Há uma operação em andamento nesta sessão.');
+  }
+  const effectivePlayerName =
+    requestedPlayerName !== undefined
+      ? (cleanSpeakerName(requestedPlayerName) ?? null)
+      : dialogue.player_name;
+  if (requestedPlayerName !== undefined && effectivePlayerName !== dialogue.player_name) {
+    repos.dialogues.setPlayerName(dialogue.id, effectivePlayerName);
   }
   const rawEntries =
     requestedParticipants && requestedParticipants.length > 0
@@ -309,7 +317,7 @@ export async function prepareDialogueBrains(
           session,
           archives,
           precedingPages,
-          dialogue: { npc_name: summaryName, player_name: dialogue.player_name },
+          dialogue: { npc_name: summaryName, player_name: effectivePlayerName },
           participants: allParticipants,
           messages,
           npcName: entry.npc_name,
