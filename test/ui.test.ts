@@ -209,8 +209,8 @@ describe('UI — tela inicial', () => {
     await waitFor(() => text().includes('Chave da API do Gemini configurada'), 'chave configurada');
     const select = await waitFor(() => document.querySelector<HTMLSelectElement>('select[aria-label="Modelo padrão global"]'), 'seletor de modelo');
     const labels = Array.from(select.options).map((o) => o.textContent ?? '');
-    expect(labels.some((l) => l.includes('gemini-2.5-flash-lite'))).toBe(true);
-    expect(labels.some((l) => /image|tts/i.test(l))).toBe(false);
+    expect(labels.some((l) => l.includes('gemini-4-helium'))).toBe(true);
+    expect(labels.some((l) => /gemini-2\.5|image|tts/i.test(l))).toBe(false);
 
     location.hash = '#/nova';
     type(await waitFor(() => document.querySelector<HTMLInputElement>('input[aria-label="Título da crônica"]'), 'quadro nova'), 'A Queda de Valdoria');

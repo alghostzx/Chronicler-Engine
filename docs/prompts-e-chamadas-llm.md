@@ -2,7 +2,9 @@
 
 Referência completa de **todos os comandos, prompts, payloads e schemas** enviados à API do Gemini (`@google/genai`) pelo Chronicler Engine em cada momento em que o servidor realiza uma chamada externa.
 
-Todas as chamadas passam exclusivamente pela fronteira [`GeminiGateway`](../src/ai/gateway.ts).
+Todas as chamadas passam exclusivamente pela fronteira [`GeminiGateway`](../src/ai/gateway.ts). Para geração de texto, o Chronicler Engine é exclusivo da família **Gemini 4** (padrão `gemini-4-helium`; TTS continua em `gemini-3.8-*-tts`) e envia sempre `thinkingConfig.thinkingLevel` explícito:
+- **Narração principal** (chamadas `#1` e `#4`): usa `narrator_thinking_level` configurável em **Opções** (`minimal`, `low` padrão, `medium`, `high`).
+- **Tarefas auxiliares** (chamadas `#1b`, `#2`, `#3`, `#5` e `#6` — decomposição, cérebros, falas de diálogo e compactação): usam sempre **`minimal`** fixo para evitar gasto desnecessário com tokens de pensamento oculto.
 
 ## Visão geral das chamadas
 

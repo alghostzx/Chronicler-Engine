@@ -140,6 +140,7 @@ export function buildDecomposeRequest(input: {
     userText: sections.join('\n\n'),
     responseJsonSchema: buildDecomposeResponseSchema(input.targetParts),
     disableCache: true,
+    thinkingLevel: 'minimal',
   };
 }
 

@@ -49,7 +49,7 @@ describe('POST /narrative/next', () => {
       order_index: 1,
       player_instruction: 'Entro na taverna.',
       generated_text: 'Ele entrou na taverna e pediu uma bebida.',
-      model_identifier: 'gemini-2.5-flash',
+      model_identifier: 'gemini-4-helium',
     });
     expect(events.find((e) => e.event === 'page')!.data.page.id).toBe(stored[0]!.id);
   });
@@ -60,7 +60,8 @@ describe('POST /narrative/next', () => {
     const req = t.gateway.requests[0]!;
     expect(req.responseJsonSchema).toEqual(NARRATOR_RESPONSE_SCHEMA);
     expect(req.systemInstruction).toBe('REGRAS DO NARRADOR');
-    expect(req.model).toBe('gemini-2.5-flash');
+    expect(req.model).toBe('gemini-4-helium');
+    expect(req.thinkingLevel).toBe('low');
     expect(req.userText).toContain('Reino de Aldor');
   });
 

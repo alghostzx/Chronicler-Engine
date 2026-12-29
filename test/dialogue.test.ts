@@ -53,7 +53,8 @@ describe('POST /dialogue/:id/message', () => {
     const req = t.gateway.requests[0]!;
     expect(req.systemInstruction).toContain('Elena Vance');
     expect(req.systemInstruction).toContain('primeira pessoa');
-    expect(req.model).toBe('gemini-2.5-flash');
+    expect(req.model).toBe('gemini-4-helium');
+    expect(req.thinkingLevel).toBe('minimal');
     const everything = JSON.stringify(req);
     expect(everything).not.toContain('Prosa anterior.');
     expect(everything).not.toContain('META-ANTERIOR');

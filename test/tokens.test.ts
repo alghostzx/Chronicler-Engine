@@ -48,14 +48,14 @@ describe('GET /api/sessions/:id/token-count', () => {
     expect(res.json()).toEqual({
       tokens_used: 150_000,
       token_limit: 1_000_000,
-      model: 'gemini-2.5-flash',
+      model: 'gemini-4-helium',
       hp_percent: 85,
       state: 'green',
     });
 
     // O payload medido contém regras, mundo e corpus — e nenhuma meta-instrução passada.
     const measured = t.gateway.countRequests[0]!;
-    expect(measured.model).toBe('gemini-2.5-flash');
+    expect(measured.model).toBe('gemini-4-helium');
     expect(measured.systemInstruction).toBe('REGRAS');
     expect(measured.userText).toContain('MUNDO');
     expect(measured.userText).toContain('Prosa da página um.');

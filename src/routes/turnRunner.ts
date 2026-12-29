@@ -9,7 +9,7 @@ import { buildComposedPartInstruction, DecomposeResponseError } from '../ai/prom
 import { HttpError, type AppContext } from '../context.js';
 import type { DialogueSession, Page, Session } from '../db/types.js';
 import { JobCancelledError, SessionJobManager, type JobEvent, type JobKind, type JobMeta } from './jobManager.js';
-import { isNarratorCacheEnabled } from './settings.js';
+import { getNarratorThinkingLevel, isNarratorCacheEnabled } from './settings.js';
 
 export interface PersistOutcome {
   page: Page;
@@ -118,11 +118,13 @@ export class TurnRunner {
 
         let result: NarratorResult | undefined;
         const disableCache = !isNarratorCacheEnabled((k) => this.ctx.repos.settings.get(k));
+        const thinkingLevel = getNarratorThinkingLevel((k) => this.ctx.repos.settings.get(k));
         for await (const ev of streamNarratorTurn(gateway, {
           model,
           request: opts.request,
           signal: handle.signal,
           disableCache,
+          thinkingLevel,
         })) {
           if (ev.type === 'chunk') handle.emit('chunk', { text: ev.text });
           else result = ev.result;
@@ -282,6 +284,7 @@ export class TurnRunner {
             partInstruction,
           });
 
+          const thinkingLevel = getNarratorThinkingLevel((k) => this.ctx.repos.settings.get(k));
           let partResult: NarratorResult | undefined;
           let sentSeparator = false;
           for await (const ev of streamNarratorTurn(gateway, {
@@ -289,6 +292,7 @@ export class TurnRunner {
             request,
             signal: handle.signal,
             disableCache: false,
+            thinkingLevel,
           })) {
             if (ev.type === 'chunk') {
               if (i > 0 && !sentSeparator) {
@@ -407,9 +411,15 @@ export class TurnRunner {
             previousMissing: missing,
             previousMissingLines: missingLines,
           });
+          const thinkingLevel = getNarratorThinkingLevel((k) => this.ctx.repos.settings.get(k));
           let result: NarratorResult | undefined;
           try {
-            for await (const ev of streamNarratorTurn(gateway, { model, request, signal: handle.signal })) {
+            for await (const ev of streamNarratorTurn(gateway, {
+              model,
+              request,
+              signal: handle.signal,
+              thinkingLevel,
+            })) {
               if (ev.type === 'chunk') handle.emit('chunk', { text: ev.text });
               else result = ev.result;
             }

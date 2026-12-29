@@ -1,4 +1,4 @@
-import type { GeminiGateway, GenerateRequest } from './gateway.js';
+import type { GeminiGateway, GenerateRequest, NarratorThinkingLevel } from './gateway.js';
 import type { NarratorRequestParts } from './contextBuilder.js';
 import { NarrativeTextExtractor } from './narrativeStream.js';
 import { NARRATOR_RESPONSE_SCHEMA, parseNarratorResult, type NarratorResult } from './narratorSchema.js';
@@ -16,7 +16,13 @@ export type NarratorEvent =
  */
 export async function* streamNarratorTurn(
   gateway: GeminiGateway,
-  params: { model: string; request: NarratorRequestParts; signal?: AbortSignal; disableCache?: boolean },
+  params: {
+    model: string;
+    request: NarratorRequestParts;
+    signal?: AbortSignal;
+    disableCache?: boolean;
+    thinkingLevel?: NarratorThinkingLevel;
+  },
 ): AsyncGenerator<NarratorEvent> {
   const req: GenerateRequest = {
     model: params.model,
@@ -25,6 +31,7 @@ export async function* streamNarratorTurn(
     responseJsonSchema: NARRATOR_RESPONSE_SCHEMA,
     signal: params.signal,
     disableCache: params.disableCache,
+    thinkingLevel: params.thinkingLevel,
   };
 
   const extractor = new NarrativeTextExtractor();

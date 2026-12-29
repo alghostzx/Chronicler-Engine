@@ -2,25 +2,31 @@ import type { SettingsRepository } from '../db/repositories/settings.js';
 import type { Session } from '../db/types.js';
 import type { GatewayProvider, ModelInfo } from './gateway.js';
 
-export const DEFAULT_MODEL = 'gemini-3.8-flash';
+export const DEFAULT_MODEL = 'gemini-4-helium';
 export const DEFAULT_MODEL_SETTING = 'default_model';
 
 /** Modelos que suportam generateContent mas não geram texto narrativo. */
 const NON_TEXT_PATTERN =
   /(image|tts|audio|imagen|veo|embed|live|aqa|robotics|computer-use|banana|lyria|transcribe|omni|deep-research|antigravity)/i;
 
+/** Apenas modelos de texto da família Gemini 4 (exclui legados Gemini 1.x/2.x/3.x). */
+const GEMINI_4_TEXT_PATTERN = /^(gemini-4|gemini-(helium|hydrogen|carbon|neon|argon))/i;
+
 export function isTextGenerationModel(model: ModelInfo): boolean {
-  return !NON_TEXT_PATTERN.test(model.id);
+  return GEMINI_4_TEXT_PATTERN.test(model.id) && !NON_TEXT_PATTERN.test(model.id);
 }
 
 /**
- * Escolhe o modelo padrão efetivo: o configurado, se disponível; senão o primeiro Flash
- * (preferindo versões que não sejam "lite"); senão o primeiro da lista.
+ * Escolhe o modelo padrão efetivo: o configurado, se disponível; senão Helium → Hydrogen →
+ * primeiro modelo Gemini 4 da lista.
  */
 export function pickEffectiveModel(configured: string, available: ModelInfo[]): string {
   if (available.length === 0 || available.some((m) => m.id === configured)) return configured;
-  const flash = available.filter((m) => /flash/i.test(m.id));
-  return (flash.find((m) => !/lite/i.test(m.id)) ?? flash[0] ?? available[0]!).id;
+  return (
+    available.find((m) => /helium/i.test(m.id)) ??
+    available.find((m) => /hydrogen/i.test(m.id)) ??
+    available[0]!
+  ).id;
 }
 
 const CACHE_TTL_MS = 10 * 60 * 1000;
