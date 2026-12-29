@@ -237,6 +237,12 @@ export function openDecomposeModal(opts: DecomposeModalOptions): { closeSilently
     guidanceInput.addEventListener('input', () => {
       guidanceText = guidanceInput.value;
     });
+    guidanceInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !busy) {
+        e.preventDefault();
+        void runDecompose(guidanceText.trim() || undefined);
+      }
+    });
 
     const startBtn = h(
       'button',
@@ -282,6 +288,8 @@ export function openDecomposeModal(opts: DecomposeModalOptions): { closeSilently
         startBtn,
       ),
     );
+    // Foca o botão "Decompor" para que Enter confirme imediatamente sem abrir teclado no celular.
+    if (!busy) startBtn.focus();
   }
 
   function renderPlan(): void {
@@ -456,6 +464,12 @@ export function openDecomposeModal(opts: DecomposeModalOptions): { closeSilently
     });
     guidanceInput.addEventListener('input', () => {
       guidanceText = guidanceInput.value;
+    });
+    guidanceInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !busy) {
+        e.preventDefault();
+        void runDecompose(guidanceText.trim() || undefined, { includeRecentContext: false });
+      }
     });
 
     const refatiarBtn = h(

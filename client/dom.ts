@@ -73,9 +73,20 @@ export interface ModalHandle {
 /** Modais abertos (o último é o do topo): Esc fecha só o do topo, p.ex. uma confirmação sobre um quadro. */
 const modalStack: Array<() => void> = [];
 
+const FOCUSABLE_SELECTOR =
+  'textarea:not([disabled]), input:not([disabled]), select:not([disabled]), button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])';
+
+function setBackgroundInert(inert: boolean): void {
+  const appRoot = document.getElementById('app');
+  if (!appRoot) return;
+  if (inert) appRoot.setAttribute('inert', '');
+  else appRoot.removeAttribute('inert');
+}
+
 /**
- * Abre um modal acessível (Esc fecha, clique no fundo fecha). Com `closeButton` mostra um botão de
- * ícone “Fechar” no canto (fica por último na ordem do foco, para o primeiro campo receber o foco).
+ * Abre um modal acessível (Esc fecha, clique no fundo fecha, foco preso dentro do modal para que
+ * nenhum campo de texto sob o modal possa permanecer ou receber foco). Com `closeButton` mostra
+ * um botão de ícone “Fechar” no canto (fica por último na ordem do foco).
  */
 export function openModal(
   title: string,
@@ -83,6 +94,9 @@ export function openModal(
   opts: { wide?: boolean; full?: boolean; closeButton?: boolean; onClose?: () => void } = {},
 ): ModalHandle {
   const previouslyFocused = document.activeElement as HTMLElement | null;
+  // Garante imediatamente que nenhum campo de texto sob o modal permaneça em foco.
+  previouslyFocused?.blur?.();
+
   const body = h('div', { class: 'mt-3' }, content);
   const closeBtn = opts.closeButton
     ? h(
@@ -95,10 +109,11 @@ export function openModal(
   const dialog = h(
     'div',
     {
-      class: `card relative w-full overflow-y-auto shadow-2xl ${widthClass}`,
+      class: `card relative w-full overflow-y-auto shadow-2xl outline-none ${widthClass}`,
       role: 'dialog',
       'aria-modal': 'true',
       'aria-label': title,
+      tabindex: '-1',
     },
     h('h2', { class: `font-display text-lg text-strong${closeBtn ? ' pr-10' : ''}` }, title),
     body,
@@ -110,6 +125,14 @@ export function openModal(
     dialog,
   );
 
+  const focusInside = () => {
+    const initialFocusSelector = isTouchViewport()
+      ? 'button:not([disabled]), a[href]'
+      : 'textarea:not([disabled]), input:not([disabled]), select:not([disabled]), button:not([disabled]), a[href]';
+    const target = (dialog.querySelector(initialFocusSelector) as HTMLElement | null) ?? dialog;
+    target.focus();
+  };
+
   let closed = false;
   const close = () => {
     if (closed) return;
@@ -117,25 +140,57 @@ export function openModal(
     const at = modalStack.indexOf(close);
     if (at >= 0) modalStack.splice(at, 1);
     document.removeEventListener('keydown', onKey);
+    document.removeEventListener('focusin', onFocusIn);
     backdrop.remove();
-    if (!(isTouchViewport() && previouslyFocused && (previouslyFocused.tagName === 'TEXTAREA' || previouslyFocused.tagName === 'INPUT'))) {
+    if (modalStack.length === 0) setBackgroundInert(false);
+    if (
+      modalStack.length === 0 &&
+      !(isTouchViewport() && previouslyFocused && (previouslyFocused.tagName === 'TEXTAREA' || previouslyFocused.tagName === 'INPUT'))
+    ) {
       previouslyFocused?.focus?.();
     }
     opts.onClose?.();
   };
   const onKey = (e: KeyboardEvent) => {
-    if (e.key === 'Escape' && modalStack[modalStack.length - 1] === close) close();
+    if (modalStack[modalStack.length - 1] !== close) return;
+    if (e.key === 'Escape') {
+      close();
+      return;
+    }
+    if (e.key === 'Tab') {
+      const focusables = Array.from(dialog.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
+      if (focusables.length === 0) {
+        e.preventDefault();
+        dialog.focus();
+        return;
+      }
+      const first = focusables[0]!;
+      const last = focusables[focusables.length - 1]!;
+      if (e.shiftKey && (document.activeElement === first || !dialog.contains(document.activeElement))) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && (document.activeElement === last || !dialog.contains(document.activeElement))) {
+        e.preventDefault();
+        first.focus();
+      }
+    }
+  };
+  const onFocusIn = (e: FocusEvent) => {
+    if (modalStack[modalStack.length - 1] !== close) return;
+    const target = e.target as Node | null;
+    if (target && !dialog.contains(target)) {
+      focusInside();
+    }
   };
   backdrop.addEventListener('mousedown', (e) => {
     if (e.target === backdrop) close();
   });
   modalStack.push(close);
+  setBackgroundInert(true);
   document.addEventListener('keydown', onKey);
+  document.addEventListener('focusin', onFocusIn);
   document.body.appendChild(backdrop);
-  const initialFocusSelector = isTouchViewport()
-    ? 'button, a[href]'
-    : 'textarea, input, select, button, a[href]';
-  (dialog.querySelector(initialFocusSelector) as HTMLElement | null)?.focus();
+  focusInside();
   return { close, body };
 }
 

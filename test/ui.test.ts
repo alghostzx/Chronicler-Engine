@@ -1269,12 +1269,20 @@ describe('UI — sessão', () => {
     const decBtn = document.querySelector<HTMLButtonElement>('button[aria-label="Decompor prompt em partes"]')!;
     expect(decBtn.getAttribute('data-decompose-suggest')).toBe('true');
 
+    ta.focus();
+    expect(document.activeElement).toBe(ta);
     ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true, cancelable: true }));
     const startBtn = await waitFor(
       () => document.querySelector<HTMLButtonElement>('[data-decompose-start="true"]'),
       'modal de decomposição aberto via Ctrl+Enter',
     );
     expect(startBtn).not.toBeNull();
+    // O foco saiu do textarea de fundo e foi diretamente para o botão Decompor no modal
+    expect(document.activeElement).toBe(startBtn);
+    expect(document.getElementById('app')?.hasAttribute('inert')).toBe(true);
+    // Tentativa de focar o textarea sob o modal é bloqueada pelo focus trap
+    ta.focus();
+    expect(document.activeElement).not.toBe(ta);
     // Não disparou nenhuma chamada direta ao Narrador
     expect(gateway.requests).toHaveLength(0);
   });
