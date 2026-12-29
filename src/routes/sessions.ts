@@ -80,6 +80,7 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: AppContext): vo
       archives: repos.archives.list(session.id),
       archived_pages: archivedPages,
       active_dialogue: active ? publicDialogue(active, repos.dialogues.listParticipants(active.id)) : null,
+      known_npcs: repos.dialogues.listKnownNpcNames(session.id),
       active_job: ctx.turns.jobs.getSnapshot(session.id),
       pending_work: repos.pendingWork.listMap(session.id),
       state_rev: ctx.events.currentRev(session.id),

@@ -305,6 +305,8 @@ export interface SessionDetail {
   archives: Archive[];
   archived_pages?: ArchivedPageSummary[];
   active_dialogue: Dialogue | null;
+  /** Nomes canônicos de NPCs já usados em diálogos desta crônica (para autocomplete no diálogo). */
+  known_npcs?: string[];
   active_job?: ActiveJobSnapshot | null;
   pending_work?: PendingWorkMap;
   /** Revisão monotônica do estado da sessão no servidor (para o espelho SSE `/events`). */

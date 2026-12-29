@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeChronicleStats, countWords } from '../src/stats.js';
+import { computeChronicleStats, countWords, mergeNpcStats } from '../src/stats.js';
 import { makeApp, mockGateway, withKey } from './helpers.js';
 
 describe('computeChronicleStats (unit)', () => {
@@ -14,6 +14,41 @@ describe('computeChronicleStats (unit)', () => {
     expect(stats.timeline.buckets).toEqual([]);
     expect(stats.top_npcs).toEqual([]);
     expect(stats.models).toEqual([]);
+  });
+
+  it('mergeNpcStats unifica variações com/sem sobrenome ou título e bloqueia casos ambíguos', () => {
+    const merged = mergeNpcStats([
+      { name: 'Trever Adlas', dialogues: 1, words: 400 },
+      { name: 'Trever', dialogues: 2, words: 600 },
+      { name: 'Presidente Netero', dialogues: 1, words: 500 },
+      { name: 'Netero', dialogues: 1, words: 300 },
+      { name: 'Lorde Eddard Stark', dialogues: 1, words: 700 },
+      { name: 'Eddard Stark', dialogues: 1, words: 200 },
+      { name: 'Eddard', dialogues: 1, words: 100 },
+      // Ambíguo: Jon bate em Jon Snow E Jon Arryn -> NÃO pode mesclar!
+      { name: 'Jon Snow', dialogues: 3, words: 900 },
+      { name: 'Jon Arryn', dialogues: 1, words: 250 },
+      { name: 'Jon', dialogues: 1, words: 150 },
+      // Título isolado: "Lorde" não deve mesclar em Lorde Eddard Stark
+      { name: 'Lorde', dialogues: 1, words: 80 },
+    ]);
+
+    const byName = new Map(merged.map((m) => [m.name, m]));
+    expect(byName.get('Trever Adlas')).toEqual({ name: 'Trever Adlas', dialogues: 3, words: 1000 });
+    expect(byName.has('Trever')).toBe(false);
+
+    expect(byName.get('Presidente Netero')).toEqual({ name: 'Presidente Netero', dialogues: 2, words: 800 });
+    expect(byName.has('Netero')).toBe(false);
+
+    expect(byName.get('Lorde Eddard Stark')).toEqual({ name: 'Lorde Eddard Stark', dialogues: 3, words: 1000 });
+    expect(byName.has('Eddard Stark')).toBe(false);
+    expect(byName.has('Eddard')).toBe(false);
+
+    // Ambíguo e título isolado permanecem separados
+    expect(byName.get('Jon')).toEqual({ name: 'Jon', dialogues: 1, words: 150 });
+    expect(byName.get('Jon Snow')).toEqual({ name: 'Jon Snow', dialogues: 3, words: 900 });
+    expect(byName.get('Jon Arryn')).toEqual({ name: 'Jon Arryn', dialogues: 1, words: 250 });
+    expect(byName.get('Lorde')).toEqual({ name: 'Lorde', dialogues: 1, words: 80 });
   });
 
   it('calcula palavras, volumes, taxa de expansão, timeline, NPCs e modelos corretamente', () => {

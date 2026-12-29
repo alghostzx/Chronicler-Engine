@@ -1,4 +1,5 @@
 import type { Db } from '../connection.js';
+import { mergeNpcStats } from '../../stats.js';
 import type { DialogueMessage, DialogueParticipant, DialogueSession } from '../types.js';
 import { uuidv7 } from '../uuidv7.js';
 
@@ -295,5 +296,19 @@ export class DialoguesRepository {
       map.set(r.page_id, list);
     }
     return map;
+  }
+
+  /** Lista os nomes canônicos de NPCs já usados em diálogos da sessão (ordenados por frequência). */
+  listKnownNpcNames(sessionId: string): string[] {
+    const rows = this.db
+      .prepare(
+        `SELECT dp.npc_name AS name, COUNT(*) AS dialogues
+         FROM dialogue_participants dp
+         JOIN dialogue_sessions ds ON ds.id = dp.dialogue_session_id
+         WHERE ds.session_id = ? AND TRIM(dp.npc_name) != ''
+         GROUP BY dp.npc_name`,
+      )
+      .all(sessionId) as { name: string; dialogues: number }[];
+    return mergeNpcStats(rows.map((r) => ({ name: r.name, dialogues: r.dialogues, words: 0 }))).map((n) => n.name);
   }
 }

@@ -899,6 +899,7 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
         busy,
         redoing: redoTarget(),
         needsBrainSetup: needsBrainSetup(),
+        knownNpcs: detail.known_npcs ?? [],
         ensureBrainSetupDraft,
         onDraftChanged: () => renderTome(false),
         onCancelDialogue: () => void cancelDialogue(),

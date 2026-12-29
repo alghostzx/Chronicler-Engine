@@ -9,6 +9,7 @@ export interface DialogueCardProps {
   busy: boolean;
   redoing: Page | undefined;
   needsBrainSetup: boolean;
+  knownNpcs?: string[];
   ensureBrainSetupDraft: () => BrainSetupDraft | null;
   onDraftChanged: () => void;
   onCancelDialogue: () => void;
@@ -87,6 +88,16 @@ export function renderDialogueCard(props: DialogueCardProps): HTMLElement | null
   if (props.needsBrainSetup) {
     const draft = props.ensureBrainSetupDraft()!;
     const locked = busy || draft.generating;
+    const knownNpcs = props.knownNpcs ?? [];
+    const datalistId = knownNpcs.length > 0 ? 'known-npcs-datalist' : null;
+    const datalistEl =
+      datalistId !== null
+        ? h(
+            'datalist',
+            { id: datalistId },
+            ...knownNpcs.map((name) => h('option', { value: name })),
+          )
+        : null;
     const playerNameInput = h('input', {
       class: 'input text-sm',
       type: 'text',
@@ -140,6 +151,7 @@ export function renderDialogueCard(props: DialogueCardProps): HTMLElement | null
         'Nome do protagonista (opcional)',
         playerNameInput,
       ),
+      datalistEl,
       h(
         'div',
         { class: 'space-y-3' },
@@ -149,6 +161,7 @@ export function renderDialogueCard(props: DialogueCardProps): HTMLElement | null
             type: 'text',
             value: item.npc_name,
             disabled: locked,
+            list: datalistId,
             placeholder: 'Nome do personagem (ex.: Elena)…',
             'aria-label': `Nome do personagem ${idx + 1}`,
           });

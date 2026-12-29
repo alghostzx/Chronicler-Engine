@@ -99,6 +99,126 @@ export function countWords(text: string | null | undefined): number {
   return trimmed.length === 0 ? 0 : trimmed.split(/\s+/).length;
 }
 
+const STANDALONE_TITLES = new Set([
+  'lorde',
+  'lord',
+  'lady',
+  'sor',
+  'sir',
+  'meistre',
+  'arquimeistre',
+  'presidente',
+  'rei',
+  'rainha',
+  'principe',
+  'princesa',
+  'senhor',
+  'senhora',
+  'capitao',
+  'comandante',
+  'mestre',
+  'doutor',
+  'dra',
+  'dr',
+  'guarda',
+  'soldado',
+]);
+
+function normalizeNpcTokens(name: string): string[] {
+  return name
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim()
+    .split(/\s+/)
+    .map((t) => t.replace(/^[^a-z0-9']+|[^a-z0-9']+$/g, ''))
+    .filter((t) => t.length > 0);
+}
+
+function tokensEqual(a: string[], b: string[]): boolean {
+  return a.length === b.length && a.every((v, i) => v === b[i]);
+}
+
+function isPrefixOrSuffix(shorter: string[], longer: string[]): boolean {
+  if (shorter.length === 0 || shorter.length >= longer.length) return false;
+  const isPrefix = shorter.every((t, i) => longer[i] === t);
+  if (isPrefix) return true;
+  const offset = longer.length - shorter.length;
+  return shorter.every((t, i) => longer[offset + i] === t);
+}
+
+/**
+ * Unifica variações óbvias de um mesmo NPC (com/sem sobrenome ou título, ex.: "Trever" + "Trever Adlas",
+ * "Netero" + "Presidente Netero", "Eddard Stark" + "Lorde Eddard Stark") sem falsos positivos:
+ * - Só mescla quando o nome menor é prefixo ou sufixo de palavras inteiras de EXATAMENTE UM nome maior.
+ * - Ignora títulos genéricos isolados ("Lorde", "Sor", "Meistre", etc.) e nomes curtíssimos (< 3 letras).
+ */
+export function mergeNpcStats(entries: NpcStat[]): NpcStat[] {
+  if (entries.length <= 1) return [...entries];
+
+  // 1) Agrupa duplicatas exatas (diferença apenas de caixa/acentos/espaços)
+  const exactMap = new Map<string, { name: string; tokens: string[]; dialogues: number; words: number }>();
+  for (const e of entries) {
+    const tokens = normalizeNpcTokens(e.name);
+    if (tokens.length === 0) continue;
+    const key = tokens.join(' ');
+    const cur = exactMap.get(key);
+    if (!cur) {
+      exactMap.set(key, { name: e.name.trim(), tokens, dialogues: e.dialogues, words: e.words });
+    } else {
+      cur.dialogues += e.dialogues;
+      cur.words += e.words;
+    }
+  }
+
+  const items = [...exactMap.values()];
+  // Ordena do maior número de palavras para o menor, para encadear merges (ex.: Eddard -> Eddard Stark -> Lorde Eddard Stark)
+  items.sort((a, b) => b.tokens.length - a.tokens.length || b.dialogues - a.dialogues || a.name.localeCompare(b.name));
+
+  // Para cada item, resolve qual índice (mais completo) é o alvo canônico, se houver exatamente 1
+  const canonicalOf = new Array<number>(items.length).fill(-1);
+  const resolveRoot = (idx: number): number => {
+    let cur = idx;
+    while (canonicalOf[cur] !== -1) cur = canonicalOf[cur]!;
+    return cur;
+  };
+
+  for (let i = 0; i < items.length; i++) {
+    const shorter = items[i]!;
+    const joinedLen = shorter.tokens.join('').length;
+    if (joinedLen < 3) continue;
+    if (shorter.tokens.length === 1 && STANDALONE_TITLES.has(shorter.tokens[0]!)) continue;
+
+    const matchingRoots = new Set<number>();
+    for (let j = 0; j < i; j++) {
+      const longer = items[j]!;
+      if (longer.tokens.length <= shorter.tokens.length) continue;
+      if (isPrefixOrSuffix(shorter.tokens, longer.tokens)) {
+        matchingRoots.add(resolveRoot(j));
+      }
+    }
+    if (matchingRoots.size === 1) {
+      const [target] = matchingRoots;
+      if (target !== undefined && !tokensEqual(shorter.tokens, items[target]!.tokens)) {
+        canonicalOf[i] = target;
+      }
+    }
+  }
+
+  const merged = new Map<number, NpcStat>();
+  for (let i = 0; i < items.length; i++) {
+    const root = resolveRoot(i);
+    const cur = merged.get(root) ?? { name: items[root]!.name, dialogues: 0, words: 0 };
+    cur.dialogues += items[i]!.dialogues;
+    cur.words += items[i]!.words;
+    merged.set(root, cur);
+  }
+
+  return [...merged.values()].sort(
+    (a, b) => b.dialogues - a.dialogues || b.words - a.words || a.name.localeCompare(b.name),
+  );
+}
+
 /** Extrai YYYY-MM-DD de um timestamp SQLite (`YYYY-MM-DD HH:MM:SS` ou ISO). */
 function toDayKey(ts: string): string {
   const m = /^(\d{4}-\d{2}-\d{2})/.exec(ts.trim());
@@ -337,10 +457,9 @@ export function computeChronicleStats(input: {
     }
   }
 
-  const topNpcs: NpcStat[] = [...npcAccum.entries()]
-    .map(([name, v]) => ({ name, dialogues: v.dialogues, words: v.words }))
-    .sort((a, b) => b.dialogues - a.dialogues || b.words - a.words || a.name.localeCompare(b.name))
-    .slice(0, 10);
+  const topNpcs: NpcStat[] = mergeNpcStats(
+    [...npcAccum.entries()].map(([name, v]) => ({ name, dialogues: v.dialogues, words: v.words })),
+  ).slice(0, 10);
 
   const models: ModelStat[] = [...modelAccum.entries()]
     .map(([model, v]) => ({

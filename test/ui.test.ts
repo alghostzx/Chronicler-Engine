@@ -1292,7 +1292,9 @@ describe('UI — sessão', () => {
       withKey: true,
       seed: (repos) => {
         const s = repos.sessions.create({ title: 'Diálogo Manual', system_rules: 'r', world_context: 'w' });
-        repos.pages.append(s.id, { player_instruction: 'i1', generated_text: 'Alric caminha pela praça.' });
+        const p1 = repos.pages.append(s.id, { player_instruction: 'i1', generated_text: 'Alric caminha pela praça.' });
+        const prev = repos.dialogues.create(s.id, 'Trever Adlas', 'Persona.');
+        repos.dialogues.conclude(prev.id, p1.id);
         return `#/s/${s.id}`;
       },
     });
@@ -1316,11 +1318,15 @@ describe('UI — sessão', () => {
     const startAgain = document.querySelector<HTMLButtonElement>('button[data-start-dialogue="true"]')!;
     expect(startAgain).not.toBeNull();
 
-    // Clicar abre direto o cartão de preparação no Tome com campo do protagonista e do personagem
+    // Clicar abre direto o cartão de preparação no Tome com campo do protagonista, personagem e datalist de NPCs conhecidos
     click(startAgain);
     await waitFor(() => document.querySelector('[data-dialogue-setup="true"]'), 'cartão de preparação do diálogo');
     expect(document.querySelector('input[aria-label="Nome do protagonista"]')).not.toBeNull();
-    expect(document.querySelector('input[aria-label="Nome do personagem 1"]')).not.toBeNull();
+    const npcInput = document.querySelector<HTMLInputElement>('input[aria-label="Nome do personagem 1"]')!;
+    expect(npcInput).not.toBeNull();
+    expect(npcInput.getAttribute('list')).toBe('known-npcs-datalist');
+    const opts = Array.from(document.querySelectorAll('#known-npcs-datalist option')).map((o) => o.getAttribute('value'));
+    expect(opts).toContain('Trever Adlas');
   });
 
   it('índice exibe estatística de palavras, indicador de diálogo em linha dedicada, áudio (conforme tts_enabled) e permalink', async () => {
