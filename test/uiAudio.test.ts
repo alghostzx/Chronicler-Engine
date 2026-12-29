@@ -183,12 +183,23 @@ describe('UI — narração das páginas', () => {
     expect(text()).toContain('substituirá a atual');
     click(confirm);
     await waitFor(() => gateway.synthRequests.length === 2, 'segunda síntese');
-    await waitFor(() => !menuHidden(1) && repos.audio.usage().count === 1, 'de volta ao estado pronto');
+    await waitFor(
+      () =>
+        !menuHidden(1) &&
+        repos.audio.usage().count === 1 &&
+        !byLabel('Ouvir esta página', card(1))?.getAttribute('data-tip')?.includes('Gerando'),
+      'de volta ao estado pronto',
+    );
 
     click(menuItem(1, 'Apagar o áudio'));
     click(await waitFor(() => modalButton('Apagar'), 'confirmar apagar'));
     await waitFor(() => !repos.audio.meta(page.id), 'áudio apagado no banco');
-    await waitFor(() => menuHidden(1), 'menu some sem áudio');
+    await waitFor(
+      () =>
+        menuHidden(1) &&
+        Boolean(byLabel('Ouvir esta página', card(1))?.getAttribute('data-tip')?.includes('Gerar a narração')),
+      'menu some sem áudio',
+    );
     expect(repos.pages.get(page.id)!.generated_text).toBe('A neblina subia do porto.');
     expect(byLabel('Ouvir esta página', card(1))!.getAttribute('data-tip')).toContain('Gerar a narração');
   });
