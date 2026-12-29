@@ -139,6 +139,7 @@ export function registerDialogueRoutes(app: FastifyInstance, ctx: AppContext): v
       }
       const participant = repos.dialogues.addParticipant(dialogue.id, npcName, prompt);
       repos.pendingWork.delete(dialogue.session_id, 'npc_brain');
+      ctx.events.publish(dialogue.session_id, 'dialogue_updated');
       const updated = repos.dialogues.get(dialogue.id)!;
       return reply.code(201).send({
         participant,
@@ -188,6 +189,7 @@ export function registerDialogueRoutes(app: FastifyInstance, ctx: AppContext): v
       }
       const participant = repos.dialogues.updateParticipant(existing.id, patch)!;
       repos.pendingWork.delete(dialogue.session_id, 'npc_brain');
+      ctx.events.publish(dialogue.session_id, 'dialogue_updated');
       const updated = repos.dialogues.get(dialogue.id)!;
       return {
         participant,
@@ -214,6 +216,7 @@ export function registerDialogueRoutes(app: FastifyInstance, ctx: AppContext): v
         throw new HttpError(409, 'O diálogo precisa manter ao menos um personagem participante.');
       }
       repos.dialogues.removeParticipant(existing.id);
+      ctx.events.publish(dialogue.session_id, 'dialogue_updated');
       const updated = repos.dialogues.get(dialogue.id)!;
       return {
         dialogue: publicDialogue(updated, repos.dialogues.listParticipants(dialogue.id)),
@@ -312,6 +315,7 @@ export function registerDialogueRoutes(app: FastifyInstance, ctx: AppContext): v
       }
       repos.pendingWork.delete(dialogue.session_id, 'npc_brain');
       repos.dialogues.delete(dialogue.id);
+      ctx.events.publish(dialogue.session_id, 'dialogue_updated');
       return reply.code(204).send();
     },
   );

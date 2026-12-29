@@ -82,10 +82,29 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: AppContext): vo
       active_dialogue: active ? publicDialogue(active, repos.dialogues.listParticipants(active.id)) : null,
       active_job: ctx.turns.jobs.getSnapshot(session.id),
       pending_work: repos.pendingWork.listMap(session.id),
+      state_rev: ctx.events.currentRev(session.id),
       tts_enabled: ctx.audio.getSettings().enabled,
       hp_alert_percent: getHpAlertPercent((k) => repos.settings.get(k)),
     };
   });
+
+  // Stream SSE de eventos de estado da sessão (servidor como máquina de estados -> clientes espelham).
+  app.get<{ Params: { id: string }; Querystring: { since?: number } }>(
+    '/api/sessions/:id/events',
+    {
+      schema: {
+        params: idParams,
+        querystring: {
+          type: 'object',
+          properties: { since: { type: 'integer', minimum: 0 } },
+        },
+      },
+    },
+    async (req, reply) => {
+      const session = requireSession(req.params.id);
+      await ctx.events.attachSse(session.id, req, reply, req.query.since);
+    },
+  );
 
   // Reconecta ao stream SSE do job em andamento na sessão (sobrevive a F5 / troca de aba / outro dispositivo).
   app.get<{ Params: { id: string } }>(
@@ -184,6 +203,7 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: AppContext): vo
     async (req) => {
       requireSession(req.params.id);
       const session = repos.sessions.update(req.params.id, req.body);
+      ctx.events.publish(req.params.id, 'context_updated');
       return { session };
     },
   );
@@ -195,6 +215,7 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: AppContext): vo
     async (req) => {
       requireSession(req.params.id);
       const session = repos.sessions.enableShare(req.params.id)!;
+      ctx.events.publish(req.params.id, 'context_updated');
       return { session };
     },
   );
@@ -220,6 +241,7 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: AppContext): vo
       requireSession(req.params.id);
       const ts = req.body.updated_at && req.body.updated_at > 0 ? req.body.updated_at : Date.now();
       const session = repos.sessions.setDraftPrompt(req.params.id, req.body.draft_prompt, ts)!;
+      ctx.events.publish(req.params.id, 'draft_updated');
       return { draft_prompt: session.draft_prompt, draft_updated_at: session.draft_updated_at };
     },
   );
@@ -257,6 +279,7 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: AppContext): vo
         req.params.kind,
         req.body.payload as never,
       );
+      ctx.events.publish(session.id, 'pending_work_updated');
       return { entry };
     },
   );
@@ -283,6 +306,7 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: AppContext): vo
       }
       const deleted = repos.pendingWork.delete(session.id, req.params.kind);
       ctx.turns.jobs.dismiss(session.id);
+      if (deleted) ctx.events.publish(session.id, 'pending_work_updated');
       return { deleted };
     },
   );

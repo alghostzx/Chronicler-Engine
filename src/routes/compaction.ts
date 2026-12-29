@@ -268,6 +268,7 @@ export function registerCompactionRoutes(app: FastifyInstance, ctx: AppContext):
         // Libera os trechos WAV em cache das páginas arquivadas (preserva o MP3 consolidado)
         repos.audio.deleteChunksForPages(archivedIds);
         turns.jobs.dismiss(session.id);
+        ctx.events.publish(session.id, 'archive_updated');
 
         return result;
       });

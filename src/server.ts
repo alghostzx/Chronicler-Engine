@@ -17,6 +17,7 @@ import { registerArchiveRoutes } from './routes/archives.js';
 import { registerAudioRoutes } from './routes/audio.js';
 import { registerCompactionRoutes } from './routes/compaction.js';
 import { registerDialogueRoutes } from './routes/dialogue.js';
+import { SessionEventHub } from './routes/sessionEvents.js';
 import { TurnRunner } from './routes/turnRunner.js';
 import { registerNarrativeRoutes } from './routes/narrative.js';
 import { registerSessionRoutes } from './routes/sessions.js';
@@ -45,6 +46,7 @@ export async function buildApp(config: AppConfig, opts: BuildAppOptions = {}): P
   const repos = opts.repos ?? openRepositories(config.databasePath);
   const gatewayFactory = opts.gatewayFactory ?? defaultGatewayFactory;
   const gatewayProvider = createGatewayProvider(repos.settings, undefined, gatewayFactory);
+  const events = new SessionEventHub();
   let turns!: TurnRunner;
   const ctx: AppContext = {
     repos,
@@ -53,6 +55,7 @@ export async function buildApp(config: AppConfig, opts: BuildAppOptions = {}): P
     models: new ModelService(gatewayProvider, repos.settings),
     tokens: new TokenCounter(gatewayProvider),
     audio: new AudioService(repos, gatewayProvider, { maxRequestsPerMinute: config.ttsMaxRpm, logger: app.log, ...opts.audio }),
+    events,
     get turns() {
       return turns;
     },
@@ -80,6 +83,7 @@ export async function buildApp(config: AppConfig, opts: BuildAppOptions = {}): P
   });
 
   app.addHook('onClose', async () => {
+    ctx.events.closeAll();
     ctx.audio.cancelAll();
     if (!opts.repos) repos.db.close();
   });

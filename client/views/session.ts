@@ -30,6 +30,7 @@ import {
   mount,
   openModal,
   paragraphs,
+  syncAutoGrow,
   toast,
 } from '../dom';
 import { audioPlayer } from '../audioPlayer';
@@ -88,6 +89,11 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
   let drawerOpen = false;
   let controller: AbortController | null = null;
   let disposed = false;
+  /** Controla qual modal de trabalho pendente está aberto para nunca abrir duplicatas via espelho SSE. */
+  let activeModal: 'decompose' | 'compaction' | 'npc_brain' | null = null;
+  let closeActiveModal: (() => void) | null = null;
+  /** ID do job assíncrono já anexado neste cliente (evita reconexão duplicada). */
+  let attachedJobId: string | null = null;
 
   const session = (): Session => detail.session;
   applyTheme(session().active_theme);
@@ -1096,18 +1102,31 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
   }
 
   function openDecomposeFromDock(): void {
-    if (busy || dlg) return;
+    if (busy || dlg || activeModal === 'decompose') return;
     const text = draftSync.value.trim();
     if (text === '') return;
-    openDecomposeModal({
+    activeModal = 'decompose';
+    const handle = openDecomposeModal({
       sessionId,
       playerInstruction: text,
       expectedLastPageId: detail.pages.at(-1)?.id ?? null,
       onDiscarded: () => {
+        activeModal = null;
+        closeActiveModal = null;
         if (detail.pending_work) delete detail.pending_work.decompose;
       },
-      onStaleState: () => void syncWithServer(true),
+      onStaleState: () => {
+        activeModal = null;
+        closeActiveModal = null;
+        void syncWithServer(true);
+      },
+      onClose: () => {
+        activeModal = null;
+        closeActiveModal = null;
+      },
       onConfirm: async ({ parts, partTitles, sharedContext }) => {
+        activeModal = null;
+        closeActiveModal = null;
         narrativeInFlight = true;
         const ok = await runTurn(`/api/sessions/${sessionId}/narrative/next`, {
           player_instruction: text,
@@ -1125,6 +1144,7 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
         if (!disposed) renderDock();
       },
     });
+    closeActiveModal = handle.closeSilently;
   }
 
   async function submit(): Promise<void> {
@@ -1181,16 +1201,22 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
   }
 
   async function compactChronicle(): Promise<void> {
-    if (busy || dlg) return;
+    if (busy || dlg || activeModal === 'compaction') return;
+    activeModal = 'compaction';
     const saved = detail.pending_work?.compaction?.payload;
-    const ok = await openCompaction(sessionId, detail.pages, detail.archives.length + 1, {
-      ...(saved ? { initialPreview: saved, coveredPageEndIndex: saved.covered_page_end_index } : {}),
-      expectedLastPageId: detail.pages.at(-1)?.id ?? null,
-      onDiscarded: () => {
-        if (detail.pending_work) delete detail.pending_work.compaction;
-      },
-      onStaleState: () => void syncWithServer(true),
-    });
+    let ok = false;
+    try {
+      ok = await openCompaction(sessionId, detail.pages, detail.archives.length + 1, {
+        ...(saved ? { initialPreview: saved, coveredPageEndIndex: saved.covered_page_end_index } : {}),
+        expectedLastPageId: detail.pages.at(-1)?.id ?? null,
+        onDiscarded: () => {
+          if (detail.pending_work) delete detail.pending_work.compaction;
+        },
+        onStaleState: () => void syncWithServer(true),
+      });
+    } finally {
+      activeModal = null;
+    }
     if (!ok) return;
     try {
       await reloadDetail();
@@ -1354,6 +1380,7 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
 
   /** Retoma automaticamente um job assíncrono em andamento ou concluído no servidor após F5 / troca de dispositivo. */
   async function resumeActiveJob(job: ActiveJobSnapshot): Promise<void> {
+    if (job.status === 'running' && attachedJobId === job.id) return;
     if (job.status === 'error') {
       toast(job.error ?? 'A geração anterior falhou.', 'error');
       void dismissActiveJob(sessionId).catch(() => undefined);
@@ -1361,13 +1388,16 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
     }
 
     if (job.kind === 'decompose') {
+      if (activeModal === 'decompose' || document.querySelector('[role="dialog"]')) return;
+      activeModal = 'decompose';
+      attachedJobId = job.status === 'running' ? job.id : null;
       const instruction = job.meta.player_instruction ?? draftSync.value.trim();
       const beforePageId = job.meta.before_page_id;
       const targetPage = beforePageId ? detail.pages.find((p) => p.id === beforePageId) : undefined;
       const laterCount = targetPage
         ? detail.pages.filter((p) => p.order_index > targetPage.order_index).length
         : 0;
-      openDecomposeModal({
+      const handle = openDecomposeModal({
         sessionId,
         playerInstruction: instruction,
         beforePageId,
@@ -1376,7 +1406,21 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
         initialRunning: job.status === 'running',
         initialTargetParts: job.meta.target_parts,
         initialGuidance: job.meta.guidance,
+        onDiscarded: () => {
+          activeModal = null;
+          closeActiveModal = null;
+          attachedJobId = null;
+          if (detail.pending_work) delete detail.pending_work.decompose;
+        },
+        onClose: () => {
+          activeModal = null;
+          closeActiveModal = null;
+          attachedJobId = null;
+        },
         onConfirm: async ({ parts, partTitles, sharedContext }) => {
+          activeModal = null;
+          closeActiveModal = null;
+          attachedJobId = null;
           if (beforePageId) {
             void runTurn(
               `/api/narrative/pages/${beforePageId}/regenerate`,
@@ -1404,24 +1448,34 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
           if (!disposed) renderDock();
         },
       });
+      closeActiveModal = handle.closeSilently;
       return;
     }
 
     if (job.kind === 'compaction_preview' || job.kind === 'compaction_refine') {
+      if (activeModal === 'compaction' || document.querySelector('[role="dialog"]')) return;
+      activeModal = 'compaction';
+      attachedJobId = job.status === 'running' ? job.id : null;
       const saved = detail.pending_work?.compaction?.payload;
-      const ok = await openCompaction(sessionId, detail.pages, detail.archives.length + 1, {
-        initialPreview:
-          job.status === 'completed'
-            ? ((job.result as PendingCompactionPayload) ?? saved)
-            : saved,
-        initialRunning: job.status === 'running',
-        coveredPageEndIndex: job.meta.covered_page_end_index ?? saved?.covered_page_end_index,
-        expectedLastPageId: detail.pages.at(-1)?.id ?? null,
-        onDiscarded: () => {
-          if (detail.pending_work) delete detail.pending_work.compaction;
-        },
-        onStaleState: () => void syncWithServer(true),
-      });
+      let ok = false;
+      try {
+        ok = await openCompaction(sessionId, detail.pages, detail.archives.length + 1, {
+          initialPreview:
+            job.status === 'completed'
+              ? ((job.result as PendingCompactionPayload) ?? saved)
+              : saved,
+          initialRunning: job.status === 'running',
+          coveredPageEndIndex: job.meta.covered_page_end_index ?? saved?.covered_page_end_index,
+          expectedLastPageId: detail.pages.at(-1)?.id ?? null,
+          onDiscarded: () => {
+            if (detail.pending_work) delete detail.pending_work.compaction;
+          },
+          onStaleState: () => void syncWithServer(true),
+        });
+      } finally {
+        activeModal = null;
+        attachedJobId = null;
+      }
       if (ok && !disposed) {
         await reloadDetail();
         renderTome(true);
@@ -1432,7 +1486,10 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
     }
 
     if (job.kind === 'dialogue_generate_brain' || job.kind === 'dialogue_edit_brain') {
+      if (activeModal === 'npc_brain' || document.querySelector('[role="dialog"]')) return;
       if (!dlg || (job.meta.dialogue_id && dlg.dialogue.id !== job.meta.dialogue_id)) return;
+      activeModal = 'npc_brain';
+      attachedJobId = job.status === 'running' ? job.id : null;
       const saved = detail.pending_work?.npc_brain?.payload;
       if (job.meta.brain_mode === 'edit' && job.meta.participant_id) {
         const part = dlg.dialogue.participants?.find((x) => x.id === job.meta.participant_id);
@@ -1453,6 +1510,7 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
     }
 
     if (job.status !== 'running') return;
+    attachedJobId = job.id;
 
     if (job.kind === 'dialogue_message' || job.kind === 'dialogue_prepare_brains') {
       if (dlg) {
@@ -1482,6 +1540,7 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
         /* tratado via reload */
       }
       controller = null;
+      attachedJobId = null;
       if (disposed) return;
       await loadDialogue();
       if (dlg) {
@@ -1611,6 +1670,7 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
       if (!disposed) toast((err as Error).message, 'error');
     }
     controller = null;
+    attachedJobId = null;
     narrativeInFlight = false;
     if (disposed) return;
 
@@ -1636,13 +1696,15 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
     if (!pw || busy) return;
 
     if (pw.decompose) {
+      if (activeModal === 'decompose' || document.querySelector('[role="dialog"]')) return;
+      activeModal = 'decompose';
       const p = pw.decompose.payload;
       const beforePageId = p.before_page_id;
       const targetPage = beforePageId ? detail.pages.find((x) => x.id === beforePageId) : undefined;
       const laterCount = targetPage
         ? detail.pages.filter((x) => x.order_index > targetPage.order_index).length
         : (p.later_count ?? 0);
-      openDecomposeModal({
+      const handle = openDecomposeModal({
         sessionId,
         playerInstruction: p.player_instruction,
         beforePageId,
@@ -1652,10 +1714,22 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
         initialGuidance: p.guidance,
         expectedLastPageId: detail.pages.at(-1)?.id ?? null,
         onDiscarded: () => {
+          activeModal = null;
+          closeActiveModal = null;
           if (detail.pending_work) delete detail.pending_work.decompose;
         },
-        onStaleState: () => void syncWithServer(true),
+        onClose: () => {
+          activeModal = null;
+          closeActiveModal = null;
+        },
+        onStaleState: () => {
+          activeModal = null;
+          closeActiveModal = null;
+          void syncWithServer(true);
+        },
         onConfirm: async ({ parts, partTitles, sharedContext }) => {
+          activeModal = null;
+          closeActiveModal = null;
           if (beforePageId) {
             void runTurn(
               `/api/narrative/pages/${beforePageId}/regenerate`,
@@ -1684,6 +1758,7 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
           if (!disposed) renderDock();
         },
       });
+      closeActiveModal = handle.closeSilently;
       return;
     }
 
@@ -1718,20 +1793,25 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
     }
   }
 
-  // --- Sincronização entre clientes / abas (foco em campo de texto + visibilitychange) --------
+  // --- Espelho SSE dirigido pelo servidor (independente de visibilitychange / focusin) --------
   let syncing = false;
-  let lastSyncAt = Date.now();
-  const SYNC_THROTTLE_MS = 2000;
+  let pendingSyncAgain = false;
+  let lastStateRev = detail.state_rev ?? 0;
+  let eventSource: EventSource | null = null;
 
-  async function syncWithServer(force = false): Promise<void> {
-    if (disposed || syncing || busy) return;
-    const now = Date.now();
-    if (!force && now - lastSyncAt < SYNC_THROTTLE_MS) return;
+  async function syncWithServer(_force = false): Promise<void> {
+    if (disposed || busy) return;
+    if (syncing) {
+      pendingSyncAgain = true;
+      return;
+    }
     syncing = true;
-    lastSyncAt = now;
     try {
       const fresh = await api<SessionDetail>('GET', `/api/sessions/${sessionId}`);
       if (disposed || busy) return;
+      if (typeof fresh.state_rev === 'number' && fresh.state_rev > lastStateRev) {
+        lastStateRev = fresh.state_rev;
+      }
 
       const pagesChanged =
         fresh.pages.length !== detail.pages.length ||
@@ -1739,7 +1819,9 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
         (fresh.pages.at(-1)?.updated_at ?? '') !== (detail.pages.at(-1)?.updated_at ?? '');
       const archivesChanged = fresh.archives.length !== detail.archives.length;
       const dialogueChanged = (fresh.active_dialogue?.id ?? null) !== (detail.active_dialogue?.id ?? null);
-      const pendingChanged = JSON.stringify(fresh.pending_work ?? {}) !== JSON.stringify(detail.pending_work ?? {});
+      const composedChanged =
+        JSON.stringify(fresh.pending_work?.composed ?? null) !==
+        JSON.stringify(detail.pending_work?.composed ?? null);
       const sessionMetaChanged =
         fresh.session.title !== detail.session.title ||
         fresh.session.updated_at !== detail.session.updated_at;
@@ -1749,15 +1831,25 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
         fresh.session.draft_updated_at ?? 0,
       );
 
-      if (pagesChanged || archivesChanged || dialogueChanged || pendingChanged || sessionMetaChanged) {
+      const hadDecomposeOnServer = Boolean(detail.pending_work?.decompose) || detail.active_job?.kind === 'decompose';
+      const hasDecomposeNow = Boolean(fresh.pending_work?.decompose) || fresh.active_job?.kind === 'decompose';
+      if (activeModal === 'decompose' && hadDecomposeOnServer && !hasDecomposeNow) {
+        closeActiveModal?.();
+      }
+
+      if (pagesChanged || archivesChanged || dialogueChanged || composedChanged || sessionMetaChanged) {
         detail = fresh;
         titleEl.textContent = fresh.session.title;
         if (dialogueChanged) {
           if (fresh.active_dialogue) await loadDialogue();
           else dlg = null;
         }
-        if (editingId === null) renderTome(false);
-        drawer.refresh();
+        if (editingId === null && (pagesChanged || archivesChanged || dialogueChanged || composedChanged)) {
+          renderTome(false);
+        }
+        if (pagesChanged || archivesChanged || sessionMetaChanged) {
+          drawer.refresh();
+        }
         if (pagesChanged || archivesChanged) void refreshTokens();
       } else {
         detail = { ...detail, session: fresh.session, active_job: fresh.active_job, pending_work: fresh.pending_work };
@@ -1765,36 +1857,43 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
 
       if (draftAdopted && !dlg && dockTa) {
         dockTa.value = draftSync.value;
+        syncAutoGrow(dockTa);
         draftWidget.paint(draftSync.status, false);
       } else if (dialogueChanged || pagesChanged) {
         renderDock();
       }
 
-      if (fresh.active_job?.status === 'running') {
+      if (fresh.active_job?.status === 'running' && fresh.active_job.id !== attachedJobId && !document.querySelector('[role="dialog"]')) {
         void resumeActiveJob(fresh.active_job);
       }
     } catch {
       // Falha silenciosa em sync oportunista (ex.: rede oscilou)
     } finally {
       syncing = false;
+      if (pendingSyncAgain && !disposed && !busy) {
+        pendingSyncAgain = false;
+        void syncWithServer(false);
+      }
     }
   }
 
-  const onFocusIn = (e: FocusEvent): void => {
-    const t = e.target as HTMLElement | null;
-    if (!t) return;
-    if (t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && (t as HTMLInputElement).type !== 'checkbox' && (t as HTMLInputElement).type !== 'radio')) {
-      void syncWithServer(false);
-    }
-  };
-  const onVisibilityChange = (): void => {
-    if (typeof document !== 'undefined' && !document.hidden) {
-      void syncWithServer(false);
-    }
-  };
-  if (typeof document !== 'undefined') {
-    document.addEventListener('focusin', onFocusIn);
-    document.addEventListener('visibilitychange', onVisibilityChange);
+  function startEventMirror(): void {
+    if (typeof EventSource === 'undefined') return;
+    const es = new EventSource(`/api/sessions/${encodeURIComponent(sessionId)}/events?since=${lastStateRev}`);
+    eventSource = es;
+    const handleRev = (raw: string) => {
+      try {
+        const data = JSON.parse(raw) as { rev?: number };
+        if (typeof data.rev === 'number' && data.rev > lastStateRev) {
+          lastStateRev = data.rev;
+          void syncWithServer(false);
+        }
+      } catch {
+        // Ignora evento malformado
+      }
+    };
+    es.addEventListener('hello', (ev) => handleRev((ev as MessageEvent<string>).data));
+    es.addEventListener('sync', (ev) => handleRev((ev as MessageEvent<string>).data));
   }
 
   // --- Início ------------------------------------------------------------------------------------------
@@ -1802,6 +1901,7 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
   renderTome(true);
   renderDock();
   void refreshTokens(); // evento: abrir a sessão
+  startEventMirror();
   if (detail.active_job) {
     void resumeActiveJob(detail.active_job);
   } else if (detail.pending_work) {
@@ -1810,10 +1910,8 @@ export async function renderSession(root: HTMLElement, sessionId: string): Promi
 
   return () => {
     disposed = true;
-    if (typeof document !== 'undefined') {
-      document.removeEventListener('focusin', onFocusIn);
-      document.removeEventListener('visibilitychange', onVisibilityChange);
-    }
+    eventSource?.close();
+    eventSource = null;
     draftWidget.dispose();
     draftSync.dispose();
     controller?.abort();

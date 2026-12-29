@@ -418,6 +418,7 @@ export function registerNarrativeRoutes(app: FastifyInstance, ctx: AppContext): 
       }
       repos.sessions.touch(page.session_id);
       audio.invalidate(page.id);
+      ctx.events.publish(page.session_id, 'page_updated');
       return { page: audio.decorate([updated.page])[0], parts: updated.parts };
     },
   );
@@ -444,6 +445,7 @@ export function registerNarrativeRoutes(app: FastifyInstance, ctx: AppContext): 
       repos.sessions.touch(page.session_id);
       // O áudio consolidado narrava o texto antigo e é invalidado; os trechos continuam em cache para reuso incremental.
       audio.invalidate(page.id);
+      ctx.events.publish(page.session_id, 'page_updated');
       return { page: audio.decorate([updated])[0] };
     },
   );
@@ -698,6 +700,7 @@ export function registerNarrativeRoutes(app: FastifyInstance, ctx: AppContext): 
         redoPageId: page.id,
         participants: prevParticipants,
       });
+      ctx.events.publish(session.id, 'dialogue_updated');
       return reply.code(201).send({
         dialogue: publicDialogue(dialogue, repos.dialogues.listParticipants(dialogue.id)),
         messages: [],
@@ -742,6 +745,7 @@ export function registerNarrativeRoutes(app: FastifyInstance, ctx: AppContext): 
       // Os áudios das páginas descartadas já foram para o lixo (CASCADE); falta parar os jobs.
       audio.cancelMany(following.map((p) => p.id));
       repos.audio.reclaim();
+      ctx.events.publish(session.id, 'page_updated');
       return { discarded, last_page_id: page.id };
     },
   );
