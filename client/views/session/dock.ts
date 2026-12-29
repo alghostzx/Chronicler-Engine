@@ -159,7 +159,11 @@ export function renderDockView(props: DockRenderProps): HTMLTextAreaElement {
   ta.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
       e.preventDefault();
-      props.onSubmit();
+      if (!inDialogue && ta.value.trim().length >= DECOMPOSE_SUGGEST_CHARS) {
+        props.onDecompose();
+      } else {
+        props.onSubmit();
+      }
     }
   });
 
@@ -287,23 +291,6 @@ export function renderDockView(props: DockRenderProps): HTMLTextAreaElement {
       },
       icon('layers', 16),
     );
-    const syncDecomposeBtn = (val: string): void => {
-      const len = val.trim().length;
-      const suggest = len >= DECOMPOSE_SUGGEST_CHARS;
-      decomposeBtn.disabled = busy || len === 0;
-      decomposeBtn.classList.toggle('border-accent', suggest);
-      decomposeBtn.classList.toggle('text-accent', suggest);
-      if (suggest) {
-        decomposeBtn.setAttribute('data-decompose-suggest', 'true');
-        decomposeBtn.setAttribute('data-tip', 'Prompt longo: decompor em partes (página composta)');
-      } else {
-        decomposeBtn.removeAttribute('data-decompose-suggest');
-        decomposeBtn.setAttribute('data-tip', 'Decompor prompt em partes (página composta)');
-      }
-    };
-    syncDecomposeBtn(props.narrativeInFlight ? '' : props.draftValue);
-    ta.addEventListener('input', () => syncDecomposeBtn(ta.value));
-
     const sendBtn = h(
       'button',
       {
@@ -316,6 +303,24 @@ export function renderDockView(props: DockRenderProps): HTMLTextAreaElement {
       },
       busy || preparingDialogue ? icon('loader', 16) : icon('sendUp', 16),
     );
+    const syncDecomposeBtn = (val: string): void => {
+      const len = val.trim().length;
+      const suggest = len >= DECOMPOSE_SUGGEST_CHARS;
+      decomposeBtn.disabled = busy || len === 0;
+      decomposeBtn.classList.toggle('border-accent', suggest);
+      decomposeBtn.classList.toggle('text-accent', suggest);
+      if (suggest) {
+        decomposeBtn.setAttribute('data-decompose-suggest', 'true');
+        decomposeBtn.setAttribute('data-tip', 'Prompt longo: decompor em partes (Ctrl+Enter)');
+        if (!busy) sendBtn.setAttribute('data-tip', 'Enviar diretamente sem decompor');
+      } else {
+        decomposeBtn.removeAttribute('data-decompose-suggest');
+        decomposeBtn.setAttribute('data-tip', 'Decompor prompt em partes (página composta)');
+        if (!busy) sendBtn.setAttribute('data-tip', 'Enviar (Ctrl+Enter)');
+      }
+    };
+    syncDecomposeBtn(props.narrativeInFlight ? '' : props.draftValue);
+    ta.addEventListener('input', () => syncDecomposeBtn(ta.value));
     toolbarEl = h(
       'div',
       { class: 'composer-bar' },

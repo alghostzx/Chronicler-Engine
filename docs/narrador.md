@@ -75,7 +75,7 @@ O texto gerado por cada prompt é uma **página** do Tome. O título do cartão 
 
 ### Decompositor de Prompt (Página Composta)
 
-Para esboços muito longos com múltiplas cenas, o autor pode usar o botão **Decompor** na Doca (com destaque sutil a partir de 1.500 caracteres) ou no modal *Prompt de Origem*:
+Para esboços muito longos com múltiplas cenas, o autor pode usar o botão **Decompor** na Doca (que ganha destaque a partir de 1.500 caracteres e passa a ser acionado por padrão com `Ctrl+Enter` no modo de narração normal) ou no modal *Prompt de Origem*:
 
 1. Ao abrir o modal, o autor escolhe a quantidade de partes (**Auto** ou **2 a 10**, opcional) e uma orientação inicial (opcional) antes de clicar em **Decompor**. `POST /api/sessions/:id/narrative/decompose` envia páginas recentes inteiras até o teto de 20.000 caracteres (sem nunca cortar uma página ao meio — a página de fronteira entra inteira apenas se mais de 50% dela couber no orçamento restante) como prosa contínua + o esboço longo (`disableCache: true`) e retorna `{ shared_context, parts: [{ title, prompt }] }` (onde `shared_context` contém apenas fatos/condições recorrentes extraídos do esboço, sem regras de estilo).
 2. O modal permite revisar/editar `shared_context`, cada sub-prompt, adicionar/remover partes ou clicar em **Re-fatiar** com o mesmo seletor `Auto / 2..10` e orientação opcional (enviando `include_recent_context: false`, sem contexto recente, para economizar tokens).

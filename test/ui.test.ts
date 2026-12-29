@@ -1253,6 +1253,32 @@ describe('UI — sessão', () => {
     expect((byLabel('Sub-prompt da Parte 1') as HTMLTextAreaElement).value).toBe('Sub A retomado.');
   });
 
+  it('Ctrl+Enter aciona decomposição automaticamente em prompts longos (>= 1500 chars) no modo de narração normal', async () => {
+    await boot({
+      withKey: true,
+      seed: (repos) => {
+        const s = repos.sessions.create({ title: 'Atalho Decompor', system_rules: 'r', world_context: 'w' });
+        return `#/s/${s.id}`;
+      },
+    });
+    const ta = (await waitFor(
+      () => document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Instrução para o Narrador"]'),
+      'textarea da doca',
+    ))!;
+    type(ta, 'A'.repeat(1500));
+    const decBtn = document.querySelector<HTMLButtonElement>('button[aria-label="Decompor prompt em partes"]')!;
+    expect(decBtn.getAttribute('data-decompose-suggest')).toBe('true');
+
+    ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true, cancelable: true }));
+    const startBtn = await waitFor(
+      () => document.querySelector<HTMLButtonElement>('[data-decompose-start="true"]'),
+      'modal de decomposição aberto via Ctrl+Enter',
+    );
+    expect(startBtn).not.toBeNull();
+    // Não disparou nenhuma chamada direta ao Narrador
+    expect(gateway.requests).toHaveLength(0);
+  });
+
   it('índice exibe estatística de palavras, indicador de diálogo em linha dedicada, áudio (conforme tts_enabled) e permalink', async () => {
     await boot({
       withKey: true,
