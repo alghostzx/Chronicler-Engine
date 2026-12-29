@@ -90,6 +90,23 @@ export class DialoguesRepository {
     return this.db.prepare('SELECT * FROM dialogue_sessions WHERE page_id = ?').get(pageId) as DialogueSession | undefined;
   }
 
+  /** Retorna o último `player_name` não vazio usado em algum diálogo da sessão (ou `null`). */
+  lastPlayerName(sessionId: string): string | null {
+    const row = this.db
+      .prepare(
+        `SELECT player_name FROM dialogue_sessions
+         WHERE session_id = ? AND player_name IS NOT NULL AND TRIM(player_name) != ''
+         ORDER BY created_at DESC, rowid DESC LIMIT 1`,
+      )
+      .get(sessionId) as { player_name: string } | undefined;
+    return row?.player_name ?? null;
+  }
+
+  /** Atualiza o nome do protagonista (`player_name`) do diálogo. */
+  setPlayerName(dialogueSessionId: string, playerName: string | null): void {
+    this.db.prepare('UPDATE dialogue_sessions SET player_name = ? WHERE id = ?').run(playerName, dialogueSessionId);
+  }
+
   /** Lista os NPCs participantes do diálogo em ordem de turno. */
   listParticipants(dialogueSessionId: string): DialogueParticipant[] {
     return this.db

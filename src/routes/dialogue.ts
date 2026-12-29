@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { cleanSpeakerName } from '../ai/narratorSchema.js';
 import { HttpError, type AppContext } from '../context.js';
 import type { DialogueSession } from '../db/types.js';
-import { idParams, requireSession } from './common.js';
+import { assertNoActiveDialogue, assertNotBusy, idParams, requireSession } from './common.js';
 import {
   concludeDialogue,
   editParticipantBrain,
@@ -33,6 +33,40 @@ export function registerDialogueRoutes(app: FastifyInstance, ctx: AppContext): v
     if (dialogue.status !== 'active') throw new HttpError(409, 'Este diálogo já foi encerrado.');
     return dialogue;
   };
+
+  // --- Abertura manual do Modo Diálogo (sem passar pelo Narrador) ---------------------------------------------------
+  app.post<{ Params: { id: string }; Body?: { player_name?: string } | null }>(
+    '/api/sessions/:id/dialogue/start',
+    {
+      schema: {
+        params: idParams,
+        body: {
+          type: ['object', 'null'],
+          additionalProperties: false,
+          properties: {
+            player_name: { type: 'string', maxLength: 120 },
+          },
+        },
+      },
+    },
+    async (req, reply) => {
+      const session = requireSession(repos, req.params.id);
+      assertNoActiveDialogue(repos, session.id);
+      assertNotBusy(turns, session.id);
+      const activePages = repos.pages.listActive(session.id);
+      if (activePages.length === 0) {
+        throw new HttpError(409, 'É preciso ao menos 1 página na crônica para iniciar o Modo Diálogo.');
+      }
+      const requestedPlayer = req.body?.player_name ? cleanSpeakerName(req.body.player_name) : undefined;
+      const playerName = requestedPlayer ?? repos.dialogues.lastPlayerName(session.id);
+      const dialogue = repos.dialogues.create(session.id, '', '', { playerName });
+      ctx.events.publish(session.id, 'dialogue_updated');
+      return reply.code(201).send({
+        dialogue: publicDialogue(dialogue, repos.dialogues.listParticipants(dialogue.id)),
+        messages: [],
+      });
+    },
+  );
 
   // --- Reconexão pós-reload (docs/modo-dialogo.md#ativação) ---------------------------------------------------------
   app.get<{ Params: { id: string } }>(
@@ -75,7 +109,7 @@ export function registerDialogueRoutes(app: FastifyInstance, ctx: AppContext): v
   // --- Preparação inicial dos cérebros com Direção Autoral ----------------------------------------------------------
   app.post<{
     Params: { id: string };
-    Body?: { participants?: { npc_name: string; hint?: string }[] } | null;
+    Body?: { participants?: { npc_name: string; hint?: string }[]; player_name?: string } | null;
   }>(
     '/api/dialogue/:id/prepare-brains',
     {
@@ -85,6 +119,7 @@ export function registerDialogueRoutes(app: FastifyInstance, ctx: AppContext): v
           type: ['object', 'null'],
           additionalProperties: false,
           properties: {
+            player_name: { type: 'string', maxLength: 120 },
             participants: {
               type: 'array',
               minItems: 1,
@@ -106,7 +141,7 @@ export function registerDialogueRoutes(app: FastifyInstance, ctx: AppContext): v
     async (req) => {
       const dialogue = requireActiveDialogue(req.params.id);
       const session = requireSession(repos, dialogue.session_id);
-      return prepareDialogueBrains(ctx, req.log, dialogue, session, req.body?.participants);
+      return prepareDialogueBrains(ctx, req.log, dialogue, session, req.body?.participants, req.body?.player_name);
     },
   );
 

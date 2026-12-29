@@ -87,12 +87,23 @@ export function renderDialogueCard(props: DialogueCardProps): HTMLElement | null
   if (props.needsBrainSetup) {
     const draft = props.ensureBrainSetupDraft()!;
     const locked = busy || draft.generating;
+    const playerNameInput = h('input', {
+      class: 'input text-sm',
+      type: 'text',
+      value: draft.playerName,
+      disabled: locked,
+      placeholder: 'Protagonista',
+      'aria-label': 'Nome do protagonista',
+    });
+    playerNameInput.addEventListener('input', () => {
+      draft.playerName = playerNameInput.value;
+    });
     return h(
       'section',
       {
         class: 'card border-accent font-sans text-base',
         'data-dialogue-setup': 'true',
-        'aria-label': `Preparar diálogo com ${dlg.dialogue.npc_name}`,
+        'aria-label': dlg.dialogue.npc_name ? `Preparar diálogo com ${dlg.dialogue.npc_name}` : 'Preparar Modo Diálogo',
       },
       h(
         'div',
@@ -122,6 +133,12 @@ export function renderDialogueCard(props: DialogueCardProps): HTMLElement | null
         'p',
         { class: 'mb-3 text-sm text-muted' },
         'Opcional: escreva uma direção autoral para guiar cada personagem nesta cena (ou deixe em branco), ajuste quem participa e clique em “Gerar cérebros e iniciar diálogo”.',
+      ),
+      h(
+        'label',
+        { class: 'mb-3 block space-y-1 text-xs font-semibold uppercase tracking-wider text-muted' },
+        'Nome do protagonista (opcional)',
+        playerNameInput,
       ),
       h(
         'div',

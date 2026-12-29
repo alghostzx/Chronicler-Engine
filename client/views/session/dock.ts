@@ -121,9 +121,11 @@ export interface DockRenderProps {
   hpAlertPercent: number;
   tokens: TokenInfo | null;
   draftWidget: DraftStatusWidget;
+  hasPages: boolean;
   onInput: (value: string) => void;
   onSubmit: () => void;
   onDecompose: () => void;
+  onStartDialogue: () => void;
   onConcludeDialogue: () => void;
   onCancelDialogue: () => void;
   onPassTurn: () => void;
@@ -243,7 +245,7 @@ export function renderDockView(props: DockRenderProps): HTMLTextAreaElement {
     toolbarEl = h(
       'div',
       { class: 'composer-bar' },
-      h('span', { class: 'font-display text-xs text-accent sm:text-sm' }, `Preparando diálogo — ${dlg!.dialogue.npc_name}`),
+      h('span', { class: 'font-display text-xs text-accent sm:text-sm' }, dlg!.dialogue.npc_name ? `Preparando diálogo — ${dlg!.dialogue.npc_name}` : 'Preparando diálogo'),
       h(
         'button',
         {
@@ -281,13 +283,17 @@ export function renderDockView(props: DockRenderProps): HTMLTextAreaElement {
       );
     }
     const sendLabel = preparingDialogue ? 'Preparando diálogo…' : busy ? 'Narrando…' : 'Enviar';
+    let slotMode: 'dialogue' | 'decompose' = 'decompose';
     const decomposeBtn = h(
       'button',
       {
         class: 'btn tip tip-up tip-end h-10 w-10 sm:h-9 sm:w-9 p-0',
         type: 'button',
         'aria-label': 'Decompor prompt em partes',
-        onClick: props.onDecompose,
+        onClick: () => {
+          if (slotMode === 'dialogue') props.onStartDialogue();
+          else props.onDecompose();
+        },
       },
       icon('layers', 16),
     );
@@ -305,8 +311,24 @@ export function renderDockView(props: DockRenderProps): HTMLTextAreaElement {
     );
     const syncDecomposeBtn = (val: string): void => {
       const len = val.trim().length;
+      if (len === 0 && props.hasPages) {
+        slotMode = 'dialogue';
+        decomposeBtn.disabled = busy;
+        decomposeBtn.classList.remove('border-accent', 'text-accent');
+        decomposeBtn.removeAttribute('data-decompose-suggest');
+        decomposeBtn.setAttribute('data-start-dialogue', 'true');
+        decomposeBtn.setAttribute('aria-label', 'Iniciar Modo Diálogo');
+        decomposeBtn.setAttribute('data-tip', 'Iniciar Modo Diálogo manualmente');
+        decomposeBtn.replaceChildren(icon('dialogue', 16));
+        if (!busy) sendBtn.setAttribute('data-tip', 'Enviar (Ctrl+Enter)');
+        return;
+      }
+      slotMode = 'decompose';
       const suggest = len >= DECOMPOSE_SUGGEST_CHARS;
       decomposeBtn.disabled = busy || len === 0;
+      decomposeBtn.removeAttribute('data-start-dialogue');
+      decomposeBtn.setAttribute('aria-label', 'Decompor prompt em partes');
+      decomposeBtn.replaceChildren(icon('layers', 16));
       decomposeBtn.classList.toggle('border-accent', suggest);
       decomposeBtn.classList.toggle('text-accent', suggest);
       if (suggest) {
