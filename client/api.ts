@@ -307,6 +307,8 @@ export interface SessionDetail {
   active_dialogue: Dialogue | null;
   active_job?: ActiveJobSnapshot | null;
   pending_work?: PendingWorkMap;
+  /** Revisão monotônica do estado da sessão no servidor (para o espelho SSE `/events`). */
+  state_rev?: number;
   tts_enabled?: boolean;
   /** Percentual de HP restante para exibir alerta persistente na Doca (0 = desligado, padrão 20). */
   hp_alert_percent?: number;

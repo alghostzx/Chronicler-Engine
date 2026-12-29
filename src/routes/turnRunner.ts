@@ -41,9 +41,11 @@ export class TurnRunner {
   /** Chaves síncronas em uso (ex.: `compact/confirm`, `d:<id do diálogo>`). */
   private readonly busy = new Set<string>();
   /** Gerenciador de jobs assíncronos por sessão (sobrevivem a F5 / queda de rede). */
-  readonly jobs = new SessionJobManager();
+  readonly jobs: SessionJobManager;
 
-  constructor(private readonly ctx: AppContext) {}
+  constructor(private readonly ctx: AppContext) {
+    this.jobs = new SessionJobManager(ctx.events);
+  }
 
   isBusy(key: string): boolean {
     return this.busy.has(key) || this.jobs.isRunning(key);

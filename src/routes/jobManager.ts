@@ -1,6 +1,7 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { HttpError } from '../context.js';
 import { uuidv7 } from '../db/uuidv7.js';
+import type { SessionEventHub } from './sessionEvents.js';
 import { openSse, type SseStream } from './sse.js';
 
 export type JobKind =
@@ -147,6 +148,8 @@ class SessionJob {
 export class SessionJobManager {
   private readonly jobs = new Map<string, SessionJob>();
 
+  constructor(private readonly events?: SessionEventHub) {}
+
   /** Retorna o snapshot público do job ativo ou retido da sessão, se houver. */
   getSnapshot(sessionId: string): PublicJobSnapshot | null {
     const job = this.jobs.get(sessionId);
@@ -190,6 +193,7 @@ export class SessionJobManager {
 
     const job = new SessionJob(sessionId, kind, opts.meta ?? {}, opts.retainOnComplete === true);
     this.jobs.set(sessionId, job);
+    this.events?.publish(sessionId, 'job_started');
 
     const handle: RunningJobHandle = {
       id: job.id,
@@ -241,6 +245,7 @@ export class SessionJobManager {
         } else if (this.jobs.get(sessionId) === job) {
           this.jobs.delete(sessionId);
         }
+        this.events?.publish(sessionId, 'job_completed');
       } catch (err) {
         if (job.status === 'cancelled' || job.abortController.signal.aborted || err instanceof JobCancelledError) {
           this.finalizeCancelled(job);
@@ -267,6 +272,7 @@ export class SessionJobManager {
           // Nenhum cliente conectado (usuário saiu/deu F5): retém para avisar quando voltar.
           scheduleCleanup();
         }
+        this.events?.publish(sessionId, 'job_error');
       }
     });
 
@@ -381,5 +387,6 @@ export class SessionJobManager {
     if (this.jobs.get(job.sessionId) === job) {
       this.jobs.delete(job.sessionId);
     }
+    this.events?.publish(job.sessionId, 'job_cancelled');
   }
 }

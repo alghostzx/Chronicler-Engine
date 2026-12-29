@@ -227,4 +227,39 @@ describe('Persistência de trabalhos de IA (pending_work) e trava otimista', () 
     // Nenhuma chamada ao Gemini foi feita!
     expect(t.gateway.requests).toHaveLength(0);
   });
+
+  it('state_rev avança a cada mutação e GET /api/sessions/:id/events emite hello + catchup quando since < rev', async () => {
+    const d0 = (await t.app.inject({ method: 'GET', url: `/api/sessions/${sessionId}` })).json();
+    expect(typeof d0.state_rev).toBe('number');
+
+    await t.app.inject({
+      method: 'PUT',
+      url: `/api/sessions/${sessionId}/draft`,
+      payload: { draft_prompt: 'Rascunho teste' },
+    });
+    const d1 = (await t.app.inject({ method: 'GET', url: `/api/sessions/${sessionId}` })).json();
+    expect(d1.state_rev).toBeGreaterThan(d0.state_rev);
+
+    // Conecta via HTTP real com AbortController para encerrar o stream após ler hello + catchup
+    await t.app.listen({ port: 0, host: '127.0.0.1' });
+    const addr = t.app.server.address();
+    const port = typeof addr === 'object' && addr ? addr.port : 0;
+    const ac = new AbortController();
+    const res = await fetch(`http://127.0.0.1:${port}/api/sessions/${sessionId}/events?since=0`, {
+      signal: ac.signal,
+    });
+    expect(res.status).toBe(200);
+    const reader = res.body!.getReader();
+    const decoder = new TextDecoder();
+    let buf = '';
+    while (!buf.includes('event: sync')) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += decoder.decode(value, { stream: true });
+    }
+    ac.abort();
+    expect(buf).toContain('event: hello');
+    expect(buf).toContain('event: sync');
+    expect(buf).toContain('"reason":"catchup"');
+  });
 });

@@ -41,6 +41,8 @@ export interface DecomposeModalOptions {
   onDiscarded?: () => void;
   /** Callback quando o servidor rejeita por `stale_state` para sincronizar a tela. */
   onStaleState?: () => void;
+  /** Callback disparado sempre que o modal fecha (por X, Cancelar ou Confirmar). */
+  onClose?: () => void;
   onConfirm: (result: { parts: string[]; partTitles: string[]; sharedContext: string }) => void;
 }
 
@@ -56,7 +58,7 @@ interface InternalPart extends DecomposedPart {
  * 2) Revisão do plano retornado pelo Planejador: Contexto compartilhado e cada sub-prompt começam
  *    recolhidos exibindo apenas seus títulos, com botão de lupa (+/-) para expandir e editar.
  */
-export function openDecomposeModal(opts: DecomposeModalOptions): void {
+export function openDecomposeModal(opts: DecomposeModalOptions): { closeSilently: () => void } {
   const { sessionId, playerInstruction, beforePageId, laterCount = 0 } = opts;
   const content = h('div', { class: 'space-y-3' });
   const modal = openModal('Decompor prompt (Página composta)', content, { full: true });
@@ -121,13 +123,27 @@ export function openDecomposeModal(opts: DecomposeModalOptions): void {
   if (typeof window !== 'undefined') window.addEventListener('pagehide', onPageHide);
 
   const originalClose = modal.close;
+  const closeSilently = () => {
+    if (closed) return;
+    closed = true;
+    discarded = true;
+    dirty = false;
+    cancelAutosave();
+    streamController?.abort();
+    streamController = null;
+    if (typeof window !== 'undefined') window.removeEventListener('pagehide', onPageHide);
+    originalClose();
+    opts.onClose?.();
+  };
   modal.close = () => {
+    if (closed) return;
     closed = true;
     streamController?.abort();
     streamController = null;
     if (typeof window !== 'undefined') window.removeEventListener('pagehide', onPageHide);
     flushAutosave(true);
     originalClose();
+    opts.onClose?.();
   };
 
   async function handleCancelPlan(): Promise<void> {
@@ -614,4 +630,5 @@ export function openDecomposeModal(opts: DecomposeModalOptions): void {
   } else {
     renderSetup();
   }
+  return { closeSilently };
 }

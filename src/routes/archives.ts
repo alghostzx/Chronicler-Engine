@@ -53,6 +53,7 @@ export function registerArchiveRoutes(app: FastifyInstance, ctx: AppContext): vo
       if (req.body.title !== undefined) {
         repos.shareCovers.delete(`v:${archive.id}`);
       }
+      ctx.events.publish(archive.session_id, 'archive_updated');
       return { archive: updated };
     },
   );

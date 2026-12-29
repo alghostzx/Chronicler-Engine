@@ -3,6 +3,7 @@ import type { ModelService } from './ai/models.js';
 import type { TokenCounter } from './ai/tokens.js';
 import type { Repositories } from './db/index.js';
 import type { AudioService } from './tts/service.js';
+import type { SessionEventHub } from './routes/sessionEvents.js';
 import type { TurnRunner } from './routes/turnRunner.js';
 
 /** Dependências compartilhadas pelas rotas. */
@@ -17,6 +18,8 @@ export interface AppContext {
   audio: AudioService;
   /** Executor de turnos do Narrador e travas de concorrência. */
   turns: TurnRunner;
+  /** Hub SSE de eventos de estado por sessão (espelhamento em tempo real servidor → clientes). */
+  events: SessionEventHub;
 }
 
 /** Erro de domínio com status HTTP associado. */
